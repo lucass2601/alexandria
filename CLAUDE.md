@@ -13,3 +13,7 @@ Standard-Vokabular: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 ### Domain docs
 
 Single-context: eine `GLOSSARY.md` und `docs/adr/` im Repo-Root. Siehe `docs/agents/domain.md`.
+
+## Git
+
+Commit-Nachrichten, PR-Titel und PR-Beschreibungen werden auf **Englisch** geschrieben, auch wenn die Unterhaltung, Issues oder Doku auf Deutsch sind.
