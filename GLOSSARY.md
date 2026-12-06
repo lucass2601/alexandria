@@ -5,11 +5,11 @@ Ein lokaler Reader für digitale Bücher, der Lesen, eigene Notizen und KI-Hilfe
 ## Bibliothek und Bücher
 
 **Bibliothek**:
-Ein vom Nutzer gewählter Ordner, der alle **Bücher**, alle **Notizordner** und die internen Daten der App enthält, vergleichbar mit einem Obsidian-Vault.
+Ein vom Nutzer gewählter, synchronisierbarer Ordner mit allen **Notizordnern** und dem **Lesefortschritt** aller **Bücher**. Die **Bücher** selbst liegen nicht darin.
 _Avoid_: Vault, Projekt, Sammlung
 
 **Buch**:
-Eine digitale Buchdatei (zunächst nur EPUB), die in der **Bibliothek** liegt und dort von der App nie verändert wird.
+Eine digitale Buchdatei (zunächst nur EPUB), die lokal auf dem jeweiligen Rechner liegt und von der App nie verändert wird.
 _Avoid_: Dokument, Datei, Titel
 
 **Buch-ID**:
@@ -19,6 +19,10 @@ _Avoid_: ISBN, Hash
 **Lesefortschritt**:
 Die zuletzt gelesene Stelle in einem **Buch**.
 _Avoid_: Lesezeichen, Position
+
+**Archiv**:
+Der Teil der **Bibliothek**, in dem **Notizordner** und **Lesefortschritt** entfernter **Bücher** aufbewahrt werden, bis das **Buch** wieder hinzugefügt oder endgültig gelöscht wird.
+_Avoid_: Papierkorb, Ablage
 
 ## Notizen
 
@@ -30,7 +34,7 @@ _Avoid_: Buchnotiz, Notizbereich
 Eine vom Nutzer selbst geschriebene Markdown-Datei in einem **Notizordner**.
 _Avoid_: Kommentar, Annotation
 
-**Textreferenz** _(noch nicht konzipiert)_:
+**Textreferenz** _(noch nicht konzipiert, nach dem MVP)_:
 Ein Verweis aus einer **Notiz** auf genau eine Stelle in einem **Buch**.
 _Avoid_: Link, Zitat, Begriff
 
@@ -38,7 +42,7 @@ _Avoid_: Link, Zitat, Begriff
 Eine farbig hervorgehobene Textstelle in einem **Buch**, ohne eigenen Text.
 _Avoid_: Highlight, Unterstreichung
 
-## KI
+## KI _(nach dem MVP)_
 
 **Auszug**:
 Eine vom Nutzer markierte Textstelle, die als einziger Buchinhalt an einen **KI-Anbieter** gesendet wird.
