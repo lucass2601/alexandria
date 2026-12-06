@@ -1,0 +1,202 @@
+import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { writeEpub, type TestChapter, type TestEpub } from '../test-support/epub';
+import {
+  answerOpenDialogWith,
+  launchWithNewLibrary,
+  libraryHeading,
+  removeTemporaryFolders,
+  temporaryFolder,
+} from './support';
+
+test.afterEach(removeTemporaryFolders);
+
+/** A chapter long enough that the next one starts well below the visible area. */
+function longChapter(title: string): TestChapter {
+  return {
+    title,
+    paragraphs: Array.from(
+      { length: 40 },
+      (_, index) => `${title}, Absatz ${String(index + 1)}: Es war einmal ein langer Text.`,
+    ),
+  };
+}
+
+const verwandlung: TestEpub = {
+  identifier: 'urn:isbn:9783150099001',
+  title: 'Die Verwandlung',
+  creators: ['Franz Kafka'],
+  chapters: [
+    longChapter('Erstes Kapitel'),
+    longChapter('Zweites Kapitel'),
+    longChapter('Drittes Kapitel'),
+  ],
+};
+
+async function addBook(app: ElectronApplication, window: Page, book: TestEpub): Promise<void> {
+  const bookFile = await writeEpub(await temporaryFolder(), 'buch.epub', book);
+  await answerOpenDialogWith(app, bookFile);
+  await window.getByRole('button', { name: 'Buch hinzufügen' }).click();
+  await expect(window.getByRole('list', { name: 'Bücher' })).toContainText(book.title ?? '');
+}
+
+async function openBook(window: Page, title: string): Promise<void> {
+  await window.getByRole('list', { name: 'Bücher' }).getByRole('button', { name: title }).click();
+}
+
+function tableOfContents(window: Page) {
+  return window.getByRole('navigation', { name: 'Inhaltsverzeichnis' });
+}
+
+function readingProgress(window: Page) {
+  return window.getByRole('progressbar', { name: 'Lesefortschritt' });
+}
+
+/** The heading of a chapter in the book text; `position` counts the book's files from 0. */
+function chapterHeading(window: Page, position: number, title: string) {
+  return window
+    .locator('iframe')
+    .nth(position)
+    .contentFrame()
+    .getByRole('heading', { name: title });
+}
+
+/** Scrolls the book text by the given number of pixels, as the mouse wheel would. */
+async function scrollBookText(window: Page, pixels: number): Promise<void> {
+  await window.getByRole('region', { name: 'Buchtext' }).hover();
+  await window.mouse.wheel(0, pixels);
+}
+
+test('open a book: the reading view shows its text with title, author, table of contents and reading progress', async () => {
+  const { app, window } = await launchWithNewLibrary(
+    await temporaryFolder(),
+    await temporaryFolder(),
+  );
+  await addBook(app, window, verwandlung);
+
+  await openBook(window, 'Die Verwandlung');
+
+  await expect(window.getByRole('button', { name: '‹ Bibliothek' })).toBeVisible();
+  await expect(window.getByRole('heading', { name: 'Die Verwandlung' })).toBeVisible();
+  await expect(window.getByText('Franz Kafka')).toBeVisible();
+  await expect(tableOfContents(window).getByRole('button')).toHaveText([
+    'Erstes Kapitel',
+    'Zweites Kapitel',
+    'Drittes Kapitel',
+  ]);
+  await expect(readingProgress(window)).toHaveAttribute('aria-valuenow', '0');
+  await expect(window.getByText('0 %')).toBeVisible();
+  await expect(chapterHeading(window, 0, 'Erstes Kapitel')).toBeInViewport();
+  await app.close();
+});
+
+test('scripts in the book are not run', async () => {
+  const { app, window } = await launchWithNewLibrary(
+    await temporaryFolder(),
+    await temporaryFolder(),
+  );
+  await addBook(app, window, {
+    identifier: 'urn:uuid:5c1b6a0e-3f0e-4d0a-9d6b-3f7c1e2a9b10',
+    title: 'Buch mit Skript',
+    chapters: [
+      {
+        title: 'Kapitel mit Skript',
+        paragraphs: ['Kein Skript ist gelaufen.'],
+        script:
+          "document.querySelector('p').textContent = 'Das Skript ist gelaufen.'; parent.document.title = 'Skript';",
+      },
+    ],
+  });
+
+  await openBook(window, 'Buch mit Skript');
+
+  await expect(chapterHeading(window, 0, 'Kapitel mit Skript')).toBeVisible();
+  await expect(
+    window.locator('iframe').first().contentFrame().getByText('Kein Skript ist gelaufen.'),
+  ).toBeVisible();
+  await expect(window).toHaveTitle('Alexandria');
+  await app.close();
+});
+
+test('the book text scrolls on across chapter ends, and the current chapter follows', async () => {
+  const { app, window } = await launchWithNewLibrary(
+    await temporaryFolder(),
+    await temporaryFolder(),
+  );
+  await addBook(app, window, verwandlung);
+  await openBook(window, 'Die Verwandlung');
+  const toc = tableOfContents(window);
+  await expect(toc.getByRole('button', { name: 'Erstes Kapitel' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+
+  // Scroll with the mouse wheel, as a reader would, until the second chapter comes into view.
+  await expect(async () => {
+    await scrollBookText(window, 200);
+    await expect(chapterHeading(window, 1, 'Zweites Kapitel')).toBeInViewport({ timeout: 100 });
+  }).toPass({ intervals: [100] });
+  // Seamless: the end of the first chapter is still visible right above the second.
+  await expect(
+    window.locator('iframe').first().contentFrame().getByText('Erstes Kapitel, Absatz 40:'),
+  ).toBeInViewport();
+
+  // Scrolling on, the second chapter becomes the current one.
+  await expect(async () => {
+    await scrollBookText(window, 200);
+    await expect(toc.getByRole('button', { name: 'Zweites Kapitel' })).toHaveAttribute(
+      'aria-current',
+      'location',
+      { timeout: 100 },
+    );
+  }).toPass({ intervals: [100] });
+  await expect(toc.getByRole('button', { name: 'Erstes Kapitel' })).not.toHaveAttribute(
+    'aria-current',
+  );
+  const percent = Number(await readingProgress(window).getAttribute('aria-valuenow'));
+  expect(percent).toBeGreaterThan(20);
+  expect(percent).toBeLessThan(70);
+  await app.close();
+});
+
+test('a click in the table of contents jumps to the chapter', async () => {
+  const { app, window } = await launchWithNewLibrary(
+    await temporaryFolder(),
+    await temporaryFolder(),
+  );
+  await addBook(app, window, verwandlung);
+  await openBook(window, 'Die Verwandlung');
+  const toc = tableOfContents(window);
+
+  await toc.getByRole('button', { name: 'Drittes Kapitel' }).click();
+
+  await expect(chapterHeading(window, 2, 'Drittes Kapitel')).toBeInViewport();
+  await expect(chapterHeading(window, 0, 'Erstes Kapitel')).not.toBeInViewport();
+  await expect(toc.getByRole('button', { name: 'Drittes Kapitel' })).toHaveAttribute(
+    'aria-current',
+    'location',
+  );
+  expect(Number(await readingProgress(window).getAttribute('aria-valuenow'))).toBeGreaterThan(60);
+  await app.close();
+});
+
+test('“‹ Bibliothek” returns to the library view, where the opened book now comes first', async () => {
+  const { app, window } = await launchWithNewLibrary(
+    await temporaryFolder(),
+    await temporaryFolder(),
+  );
+  await addBook(app, window, {
+    identifier: 'urn:isbn:9783150000014',
+    title: 'Anna Karenina',
+  });
+  await addBook(app, window, { identifier: 'urn:isbn:9783150000021', title: 'Zazie' });
+  const books = window.getByRole('list', { name: 'Bücher' }).getByRole('listitem');
+  await expect(books).toHaveText([/Anna Karenina/, /Zazie/]);
+
+  await openBook(window, 'Zazie');
+  await expect(window.getByRole('heading', { name: 'Zazie' })).toBeVisible();
+  await window.getByRole('button', { name: '‹ Bibliothek' }).click();
+
+  await expect(libraryHeading(window)).toBeVisible();
+  await expect(books).toHaveText([/Zazie/, /Anna Karenina/]);
+  await app.close();
+});

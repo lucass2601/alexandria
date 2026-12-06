@@ -46,3 +46,25 @@ Sandbox notes (first iteration inside loop/sandbox.json):
 - Sandbox places empty mount points (.bashrc, .zshrc, .claude/agents …) in the repo; prettier failed on them (EACCES). Listed them in .gitignore (prettier 3 reads it). Stage files by name anyway.
 - npm cache ~/.npm is read-only: use `npm install --cache $TMPDIR/npm-cache` (TMPDIR=/tmp/claude-1000).
 - Not verified: visual look of the library list (no screenshot possible; QA by hand).
+
+## #11 Leseansicht: Buch öffnen und fortlaufend lesen (2026-12-06) — done
+
+Built:
+- Renderer choice (ADR 0012): foliate-js modules epub.js/epubcfi.js/progress.js vendored unchanged in vendor/foliate-js/ (commit 78914ae, README there), imported as `foliate-js/*.js` via Vite alias; types in src/renderer/src/reader/foliate-js.d.ts. Own continuous scroll view src/renderer/src/reader/scrolling-book-view.ts (ScrollingBookView: open(content) -> TocEntry[], goTo(href), destroy(); onRelocate({tocEntryId, fraction})). One iframe per linear section, sandbox="allow-same-origin" (no allow-scripts), height fitted to doc. open-epub.ts: fflate unzip in memory + foliate EPUB, script resources blocked.
+- API openBook(bookId) -> {opened, content: Uint8Array} | notOnThisMachine; app-api reads the local copy (module still returns path + sets lastOpenedAt, from #10).
+- UI: LibraryView rows are buttons (disabled if not on this machine) -> App screen 'reading' -> ReadingView.tsx (rail: ‹ Bibliothek, title h1, author, nav "Inhaltsverzeichnis" with aria-current="location", progressbar "Lesefortschritt" + "N %", section "Buchtext"). Back -> library view reloads list (sorted by last opened).
+- CSP in index.html: frame-src blob:, blob: for img/style/font (frames inherit the CSP).
+- test-support/epub.ts: `chapters` (title, paragraphs, optional inline script) -> one file + nav entry per chapter.
+- e2e/reading-view.spec.ts (5 tests): open (rail, toc, 0 %), scripts not run, seamless scroll + current chapter follows, toc jump, back to library + sorting. Mutation-checked: script test fails if sandbox+CSP allow scripts.
+
+Decisions:
+- foliate paginator can't scroll across chapters -> own view. npm `foliate-js` is published by a third party -> vendored. Git dep impossible in sandbox (codeload.github.com blocked); files fetched via `gh api repos/.../contents/<file>` (works only without ?ref= query in sandbox; main was at 78914ae).
+- All sections load eagerly at open (simple; lazy loading later if big books are slow).
+- Reading line = scrollTop + 32px, so after a jump rounding never picks the previous section. At scroll end fraction = 1.
+- Link clicks inside book frames are only preventDefault'ed (links ticket does internal/external). Frames get `html,body{height:auto!important;overflow:hidden!important}`.
+- CFI not computed yet: reading-position ticket can use rangeAt() + CFI.fromRange/joinIndir(section.cfi) (add `cfi` to Section type in foliate-js.d.ts) and book.resolveCFI for goTo.
+
+Notes for next iterations:
+- Typography (Literata, override book fonts/colors), images, links: own ticket. Book text currently shows the book's own/default styles.
+- Rail not hidden below 1000 px yet (workspace ticket).
+- Not verified: look on Windows/macOS; real-world EPUBs (only generated test EPUBs). QA by hand with real books.

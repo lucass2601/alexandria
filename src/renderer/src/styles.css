@@ -161,8 +161,15 @@ button:disabled {
 .book {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  text-align: left;
+  border-radius: 0;
   padding: 10px 0;
   border-bottom: 1px solid var(--line);
+}
+
+.book:disabled {
+  opacity: 1;
 }
 
 .book-title {
@@ -176,4 +183,99 @@ button:disabled {
 
 .empty {
   color: var(--mute);
+}
+
+/* Reading view (prototype variant B): rail | book text. */
+.reading {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  height: 100%;
+}
+
+.rail {
+  overflow: auto;
+  padding: 14px 10px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 13.5px;
+}
+
+.back-to-library {
+  padding: 6px 10px;
+}
+
+.rail-title {
+  margin: 12px 6px 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.rail-author {
+  margin: 0 6px 14px;
+  color: var(--mute);
+  font-size: 12.5px;
+}
+
+.toc ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.toc ol ol {
+  padding-left: 12px;
+}
+
+.toc button,
+.toc-heading {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 5px 6px;
+  border-radius: 5px;
+}
+
+.toc-heading {
+  color: var(--mute);
+}
+
+.toc button[aria-current='location'] {
+  font-weight: 600;
+  color: var(--acc);
+}
+
+.progress {
+  height: 3px;
+  margin: 12px 6px 4px;
+  border-radius: 2px;
+  background: var(--line);
+}
+
+.progress-bar {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--acc);
+}
+
+.progress-text {
+  margin: 0 6px;
+}
+
+.book-text {
+  overflow: auto;
+  padding: 48px 40px 30vh;
+}
+
+.book-column {
+  display: flex;
+  flex-direction: column;
+  gap: 3em;
+  max-width: 42.5rem;
+  margin: 0 auto;
+}
+
+.book-column iframe {
+  display: block;
+  width: 100%;
+  border: 0;
 }

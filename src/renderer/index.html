@@ -2,9 +2,13 @@
 <html lang="de">
   <head>
     <meta charset="UTF-8" />
+    <!--
+      The book's documents and resources are loaded as blob: URLs into frames (reading view).
+      These frames inherit this policy, so it also keeps scripts in books from running.
+    -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; font-src 'self' data: blob:; img-src 'self' data: blob:; frame-src blob:"
     />
     <title>Alexandria</title>
   </head>

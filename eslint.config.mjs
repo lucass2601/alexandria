@@ -7,7 +7,14 @@ import tseslint from 'typescript-eslint';
 
 export default defineConfig(
   {
-    ignores: ['out/', 'node_modules/', 'test-results/', 'playwright-report/', 'prototypes/'],
+    ignores: [
+      'out/',
+      'node_modules/',
+      'test-results/',
+      'playwright-report/',
+      'prototypes/',
+      'vendor/',
+    ],
   },
   js.configs.recommended,
   tseslint.configs.strictTypeChecked,

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import type { AlexandriaApi } from '../shared/api';
 import type { Library } from './library/library';
 
@@ -33,5 +34,12 @@ export function createAppApi(library: Library, dialogs: SystemDialogs): Alexandr
     },
 
     listBooks: () => library.listBooks(),
+
+    async openBook(bookId) {
+      const opening = await library.openBook(bookId);
+      if (opening.status !== 'opened') return opening;
+      // The renderer is sandboxed and cannot read files: it gets the book's content.
+      return { status: 'opened', content: await readFile(opening.bookPath) };
+    },
   };
 }

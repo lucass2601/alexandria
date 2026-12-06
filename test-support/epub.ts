@@ -11,19 +11,37 @@ export interface TestEpub {
   otherIdentifiers?: string[];
   title?: string;
   creators?: string[];
-  /** Text of the only chapter. Different text gives a different file. */
+  /** Text of the only chapter, if `chapters` is not given. Different text gives a different file. */
   text?: string;
+  /** The chapters, each in its own file and listed in the table of contents. */
+  chapters?: TestChapter[];
+}
+
+export interface TestChapter {
+  /** Heading of the chapter and its entry in the table of contents. */
+  title: string;
+  paragraphs: string[];
+  /** JavaScript placed in the chapter as an inline script. */
+  script?: string;
 }
 
 /** Builds an EPUB 3 file in memory. */
 export function buildEpub(book: TestEpub): Uint8Array {
+  const chapters = book.chapters ?? [
+    { title: 'Kapitel 1', paragraphs: [book.text ?? 'Es war einmal.'] },
+  ];
   return zipSync({
     // The mimetype comes first and uncompressed, as the EPUB container format requires.
     mimetype: [strToU8('application/epub+zip'), { level: 0 }],
     'META-INF/container.xml': strToU8(containerXml),
-    'OEBPS/content.opf': strToU8(packageXml(book)),
-    'OEBPS/nav.xhtml': strToU8(navXhtml),
-    'OEBPS/chapter-1.xhtml': strToU8(chapterXhtml(book.text ?? 'Es war einmal.')),
+    'OEBPS/content.opf': strToU8(packageXml(book, chapters)),
+    'OEBPS/nav.xhtml': strToU8(navXhtml(chapters)),
+    ...Object.fromEntries(
+      chapters.map((chapter, index) => [
+        `OEBPS/${chapterFileName(index)}`,
+        strToU8(chapterXhtml(chapter)),
+      ]),
+    ),
   });
 }
 
@@ -42,7 +60,14 @@ const containerXml = `<?xml version="1.0" encoding="UTF-8"?>
 </container>
 `;
 
-function packageXml({ identifier, otherIdentifiers = [], title, creators = [] }: TestEpub): string {
+function chapterFileName(index: number): string {
+  return `chapter-${String(index + 1)}.xhtml`;
+}
+
+function packageXml(
+  { identifier, otherIdentifiers = [], title, creators = [] }: TestEpub,
+  chapters: TestChapter[],
+): string {
   const metadata = [
     ...otherIdentifiers.map((other) => `<dc:identifier>${escapeXml(other)}</dc:identifier>`),
     identifier === undefined
@@ -60,29 +85,45 @@ function packageXml({ identifier, otherIdentifiers = [], title, creators = [] }:
   </metadata>
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
-    <item id="chapter-1" href="chapter-1.xhtml" media-type="application/xhtml+xml"/>
+    ${chapters
+      .map((chapter, index) => {
+        const properties = chapter.script === undefined ? '' : ' properties="scripted"';
+        return `<item id="chapter-${String(index + 1)}" href="${chapterFileName(index)}" media-type="application/xhtml+xml"${properties}/>`;
+      })
+      .join('\n    ')}
   </manifest>
   <spine>
-    <itemref idref="chapter-1"/>
+    ${chapters.map((_, index) => `<itemref idref="chapter-${String(index + 1)}"/>`).join('\n    ')}
   </spine>
 </package>
 `;
 }
 
-const navXhtml = `<?xml version="1.0" encoding="UTF-8"?>
+function navXhtml(chapters: TestChapter[]): string {
+  const entries = chapters.map(
+    (chapter, index) =>
+      `<li><a href="${chapterFileName(index)}">${escapeXml(chapter.title)}</a></li>`,
+  );
+  return `<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops">
   <head><title>Inhalt</title></head>
   <body>
-    <nav epub:type="toc"><ol><li><a href="chapter-1.xhtml">Kapitel 1</a></li></ol></nav>
+    <nav epub:type="toc"><ol>${entries.join('')}</ol></nav>
   </body>
 </html>
 `;
+}
 
-function chapterXhtml(text: string): string {
+function chapterXhtml({ title, paragraphs, script }: TestChapter): string {
+  const scriptElement = script === undefined ? '' : `<script><![CDATA[${script}]]></script>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <html xmlns="http://www.w3.org/1999/xhtml">
-  <head><title>Kapitel 1</title></head>
-  <body><h1>Kapitel 1</h1><p>${escapeXml(text)}</p></body>
+  <head><title>${escapeXml(title)}</title></head>
+  <body>
+    <h1>${escapeXml(title)}</h1>
+    ${paragraphs.map((paragraph) => `<p>${escapeXml(paragraph)}</p>`).join('\n    ')}
+    ${scriptElement}
+  </body>
 </html>
 `;
 }

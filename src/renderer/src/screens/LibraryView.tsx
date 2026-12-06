@@ -3,11 +3,13 @@ import type { BookSummary } from '../../../shared/api';
 
 interface Props {
   libraryPath: string;
+  /** A book was opened for reading; `content` is its EPUB file. */
+  onBookOpened: (book: BookSummary, content: Uint8Array) => void;
   onFailure: (error: unknown) => void;
 }
 
 /** The library view: the list of books, most recently opened first, and "add book". */
-export function LibraryView({ libraryPath, onFailure }: Props) {
+export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
   // `undefined` while the list is still loading.
   const [books, setBooks] = useState<BookSummary[]>();
   const [busy, setBusy] = useState(false);
@@ -50,6 +52,25 @@ export function LibraryView({ libraryPath, onFailure }: Props) {
     }
   }
 
+  async function openBook(book: BookSummary) {
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      const result = await window.alexandria.openBook(book.bookId);
+      switch (result.status) {
+        case 'opened':
+          onBookOpened(book, result.content);
+          return;
+        case 'notOnThisMachine':
+          setNotice('Dieses Buch ist auf diesem Rechner nicht vorhanden');
+          break;
+      }
+    } catch (error) {
+      onFailure(error);
+    }
+    setBusy(false);
+  }
+
   return (
     <main className="library">
       <header className="library-header">
@@ -72,9 +93,15 @@ export function LibraryView({ libraryPath, onFailure }: Props) {
       {books !== undefined && books.length > 0 && (
         <ul className="book-list" aria-label="Bücher">
           {books.map((book) => (
-            <li key={book.bookId} className="book">
-              <span className="book-title">{book.title}</span>
-              {book.author !== '' && <span className="book-author mute">{book.author}</span>}
+            <li key={book.bookId}>
+              <button
+                className="book"
+                disabled={busy || !book.availableOnThisMachine}
+                onClick={() => void openBook(book)}
+              >
+                <span className="book-title">{book.title}</span>
+                {book.author !== '' && <span className="book-author mute">{book.author}</span>}
+              </button>
             </li>
           ))}
         </ul>

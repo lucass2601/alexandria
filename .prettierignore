@@ -4,6 +4,5 @@ docs/
 prototypes/
 progress.txt
 package-lock.json
-out/
-test-results/
-playwright-report/
+# Third-party code, kept unchanged.
+vendor/

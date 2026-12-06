@@ -37,6 +37,13 @@ export type BookAddition =
   /** This machine already has a copy of the book. Nothing was changed. */
   | { status: 'alreadyExists'; book: BookSummary };
 
+/** Result of opening a book for reading. */
+export type BookToRead =
+  /** The content of the book's local copy, an EPUB file. */
+  | { status: 'opened'; content: Uint8Array }
+  /** The book is in the library, but this machine has no copy of it. */
+  | { status: 'notOnThisMachine' };
+
 /** The reader closed a system dialog without choosing anything. */
 export interface DialogCanceled {
   status: 'canceled';
@@ -50,6 +57,8 @@ export interface AlexandriaApi {
   chooseBookToAdd(): Promise<BookAddition | DialogCanceled>;
   /** The books of the open library, most recently opened first, never opened ones last. */
   listBooks(): Promise<BookSummary[]>;
+  /** Opens a book of the open library for reading and sets its "last opened". */
+  openBook(bookId: string): Promise<BookToRead>;
 }
 
 export type AlexandriaApiMethod = keyof AlexandriaApi;
@@ -61,6 +70,7 @@ export const alexandriaApiMethods = [
   'chooseNewLibrary',
   'chooseBookToAdd',
   'listBooks',
+  'openBook',
 ] as const satisfies readonly AlexandriaApiMethod[];
 
 type MissingApiMethod = Exclude<AlexandriaApiMethod, (typeof alexandriaApiMethods)[number]>;
