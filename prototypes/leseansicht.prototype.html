@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alexandria Leseansicht Prototyp</title>
+<!--
+  PROTOTYP: Siegerdesign der Leseansicht, Variante B „Arbeitsplatz“ (ADR 0007).
+  Vorlage für Aussehen und Verhalten, kein Produktionscode: Bei der Umsetzung neu schreiben.
+  Kein Speichern, keine echte KI: Alles lebt im Speicher, die KI ist ein Stub.
+  Alle vier verglichenen Varianten (A–D) liegen als Primärquelle auf dem Branch
+  prototype/leseansicht.
+  Grundlage: docs/research/ebook-reader-designprinzipien.md, Abschnitte 7 und 8.
+-->
+<style>
+/*
+  VOICE   ruhig, buchnah, Werkzeug statt Plakat
+  IDEA    ein aufgeschlagenes Buch mit Notizheft daneben
+  PICTURE die Leseansicht selbst, füllt den Bildschirm
+  COLOUR  Themes aus der Recherche 7.6: Hell, Sepia, Dunkel
+  TYPE    Literata (Buch) + Inter (UI), getrennt wie in 7.5 empfohlen
+*/
+@import url('https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Inter:wght@400;500;600&display=swap');
+:root{--bg:#fbfaf7;--ink:#1f1f1f;--mute:#6b6760;--line:#e4e0d8;--panel:#f3f1ec;--acc:#2f5d8a;--sel:#cfe0f3;--hl:#fff1b8;
+  --book:'Literata',Georgia,serif;--ui:'Inter',system-ui,sans-serif;--fs:20px;--lh:1.5;--measure:34em}
+:root[data-rt=sepia]{--bg:#F4ECD8;--ink:#5B4636;--mute:#8a7560;--line:#e2d6bb;--panel:#ece2c9;--acc:#8a4b20;--sel:#e6d2a6;--hl:#f0dc9c}
+:root[data-rt=dunkel]{--bg:#2E3440;--ink:#D8DEE9;--mute:#9aa3b2;--line:#3f4757;--panel:#353c4a;--acc:#88c0d0;--sel:#4c566a;--hl:#5e5a3d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--ui);overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:6px;padding:6px 10px}
+button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.btn{border:1px solid var(--line)}
+.btn.pri{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+.kbd{font:11px var(--ui);border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--mute)}
+.mute{color:var(--mute)}
+.small{font-size:12.5px}
+::selection{background:var(--sel)}
+#app{height:100%}
+
+/* Buchtext */
+.book{font-family:var(--book);font-size:var(--fs);line-height:var(--lh);max-width:var(--measure);margin:0 auto;hyphens:auto}
+.book h2{font-weight:600;font-size:1.1em;text-align:center;margin:0 0 1.2em;letter-spacing:.05em}
+.book p{margin:0}
+.book p+p{text-indent:1.2em}
+.excerpt-mark{background:var(--hl);border-radius:2px}
+
+/* Auswahl-Popover */
+.adder{position:fixed;z-index:40;display:flex;gap:2px;background:var(--ink);color:var(--bg);border-radius:8px;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.25);font:13px var(--ui)}
+.adder button{color:var(--bg);padding:6px 10px}
+.adder button:hover{background:color-mix(in srgb,var(--bg) 18%,transparent)}
+.adder .kbd{border-color:color-mix(in srgb,var(--bg) 40%,transparent);color:color-mix(in srgb,var(--bg) 70%,transparent);margin-left:4px}
+
+/* KI-Chat */
+.sent{border-left:3px solid var(--acc);padding:6px 10px;font-family:var(--book);font-size:14px;line-height:1.45;background:color-mix(in srgb,var(--acc) 7%,transparent);border-radius:0 6px 6px 0;max-height:9.5em;overflow:auto}
+.sent-label{font-size:11.5px;font-weight:600;color:var(--mute);margin:0 0 4px;display:flex;justify-content:space-between;align-items:center}
+.privacy{font-size:12px;color:var(--mute);margin:6px 0 0}
+.msgs{display:flex;flex-direction:column;gap:10px;padding:10px 0;overflow:auto}
+.msg{font-size:14px;line-height:1.5}
+.msg b{display:block;font-size:11.5px;color:var(--mute);font-weight:600}
+.msg.me{background:var(--panel);padding:8px 10px;border-radius:8px}
+.cursor{display:inline-block;width:.5em;height:1em;background:var(--ink);vertical-align:-2px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.spin{display:inline-block;width:10px;height:10px;border:2px solid var(--mute);border-right-color:transparent;border-radius:50%;animation:rot .8s linear infinite;vertical-align:-1px;margin-right:6px}
+@keyframes rot{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.cursor,.spin{animation:none}}
+.ask{display:flex;gap:6px;margin-top:6px}
+.ask input{flex:1;font:14px var(--ui);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.chat-foot{font-size:11.5px;color:var(--mute);margin-top:6px}
+.empty{color:var(--mute);font-size:13.5px;padding:16px 4px;line-height:1.5}
+
+/* Notizen */
+.tree{font-size:13.5px;padding:4px 0}
+.tree div{padding:3px 6px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree div:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.tree .on{background:color-mix(in srgb,var(--acc) 16%,transparent);font-weight:500}
+.tree .dir{color:var(--mute)}
+.editor{width:100%;flex:1;resize:none;border:0;background:transparent;color:var(--ink);font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;padding:10px 4px;outline:none}
+.saved{font-size:11.5px;color:var(--mute)}
+
+/* Arbeitsplatz: Leiste | Buch | Trennlinie | Arbeitsbereich (Notiz über KI-Chat) */
+.B{display:grid;grid-template-columns:200px minmax(0,1fr) 6px minmax(300px,var(--split,42%));height:100%}
+.B .rail{border-right:1px solid var(--line);padding:14px 10px;overflow:auto;font-size:13.5px;background:var(--panel)}
+.B .rail .bt{font-family:var(--book);font-weight:600;font-size:15px;margin:2px 6px 2px}
+.B .rail .au{color:var(--mute);margin:0 6px 14px;font-size:12.5px}
+.B .rail .toc div{padding:5px 6px;border-radius:5px;cursor:pointer}
+.B .rail .toc .on{font-weight:600;color:var(--acc)}
+.B .prog{height:3px;background:var(--line);border-radius:2px;margin:12px 6px 4px}
+.B .prog i{display:block;height:100%;background:var(--acc);border-radius:2px}
+.B .scroll{overflow:auto;padding:48px 40px 30vh;scroll-behavior:smooth}
+.B .gut{cursor:col-resize;background:var(--line);opacity:.6}
+.B .gut:hover{background:var(--acc)}
+.B .work{display:grid;grid-template-rows:minmax(0,1fr) auto minmax(0,var(--chath,46%));min-height:0;border-left:1px solid var(--line)}
+.B .notes{display:grid;grid-template-columns:150px minmax(0,1fr);min-height:0}
+.B .notes .tree{border-right:1px solid var(--line);overflow:auto;padding:10px 6px;background:var(--panel)}
+.B .notes .ed{display:flex;flex-direction:column;min-height:0;padding:8px 14px}
+.B .sec{font-size:11.5px;font-weight:600;color:var(--mute);display:flex;justify-content:space-between;align-items:center;padding:6px 0}
+.B .hsplit{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--panel);font-size:12px;padding:4px 12px;display:flex;justify-content:space-between;align-items:center;color:var(--mute)}
+.B .chat{display:flex;flex-direction:column;min-height:0;padding:10px 14px}
+.B .chat .msgs{flex:1}
+.B.nochat .work{grid-template-rows:minmax(0,1fr) auto 0}
+.B.nochat .chat{display:none}
+@media(max-width:1000px){.B{grid-template-columns:minmax(0,1fr) minmax(280px,45%)}.B .rail{display:none}.B .gut{display:none}.B .notes{grid-template-columns:minmax(0,1fr)}.B .notes .tree{display:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+{
+/* ---------- Beispieldaten (Kafka, Die Verwandlung, gemeinfrei; Text gekürzt) ---------- */
+const BOOK = {title:'Die Verwandlung', author:'Franz Kafka', chapters:[
+ {n:'I', paras:[
+  'Als Gregor Samsa eines Morgens aus unruhigen Träumen erwachte, fand er sich in seinem Bett zu einem ungeheueren Ungeziefer verwandelt. Er lag auf seinem panzerartig harten Rücken und sah, wenn er den Kopf ein wenig hob, seinen gewölbten, braunen, von bogenförmigen Versteifungen geteilten Bauch, auf dessen Höhe sich die Bettdecke, zum gänzlichen Niedergleiten bereit, kaum noch erhalten konnte. Seine vielen, im Vergleich zu seinem sonstigen Umfang kläglich dünnen Beine flimmerten ihm hilflos vor den Augen.',
+  '»Was ist mit mir geschehen?« dachte er. Es war kein Traum. Sein Zimmer, ein richtiges, nur etwas zu kleines Menschenzimmer, lag ruhig zwischen den vier wohlbekannten Wänden. Über dem Tisch, auf dem eine auseinandergepackte Musterkollektion von Tuchwaren ausgebreitet war – Samsa war Reisender –, hing das Bild, das er vor kurzem aus einer illustrierten Zeitschrift ausgeschnitten und in einem hübschen, vergoldeten Rahmen untergebracht hatte. Es stellte eine Dame dar, die, mit einem Pelzhut und einer Pelzboa versehen, aufrecht dasaß und einen schweren Pelzmuff, in dem ihr ganzer Unterarm verschwunden war, dem Beschauer entgegenhob.',
+  'Gregors Blick richtete sich dann zum Fenster, und das trübe Wetter – man hörte Regentropfen auf das Fensterblech aufschlagen – machte ihn ganz melancholisch. »Wie wäre es, wenn ich noch ein wenig weiterschliefe und alle Narrheiten vergäße«, dachte er, aber das war gänzlich undurchführbar, denn er war gewöhnt, auf der rechten Seite zu schlafen, konnte sich aber in seinem gegenwärtigen Zustand nicht in diese Lage bringen. Mit welcher Kraft er sich auch auf die rechte Seite warf, immer wieder schaukelte er in die Rückenlage zurück.',
+  'Er versuchte es wohl hundertmal, schloß die Augen, um die zappelnden Beine nicht sehen zu müssen, und ließ erst ab, als er in der Seite einen noch nie gefühlten, leichten, dumpfen Schmerz zu fühlen begann.',
+  '»Ach Gott«, dachte er, »was für einen anstrengenden Beruf habe ich gewählt! Tagaus, tagein auf der Reise. Die geschäftlichen Aufregungen sind viel größer, als im eigentlichen Geschäft zu Hause, und außerdem ist mir noch diese Plage des Reisens auferlegt, die Sorgen um die Zuganschlüsse, das unregelmäßige, schlechte Essen, ein immer wechselnder, nie andauernder, nie herzlich werdender menschlicher Verkehr. Der Teufel soll das alles holen!«',
+  'Er fühlte ein leichtes Jucken oben auf dem Bauch; schob sich auf dem Rücken langsam näher zum Bettpfosten, um den Kopf besser heben zu können; fand die juckende Stelle, die mit lauter kleinen weißen Pünktchen besetzt war, die er nicht zu beurteilen verstand; und wollte mit einem Bein die Stelle betasten, zog es aber gleich zurück, denn bei der Berührung umwehten ihn Kälteschauer.',
+  'Er glitt wieder in seine frühere Lage zurück. »Dies frühzeitige Aufstehen«, dachte er, »macht einen ganz blödsinnig. Der Mensch muß seinen Schlaf haben.«',
+  'Und er sah zur Weckuhr hinüber, die auf dem Kasten tickte. »Himmlischer Vater!« dachte er. Es war halb sieben Uhr, und die Zeiger gingen ruhig vorwärts, es war sogar halb vorüber, es näherte sich schon dreiviertel. Sollte der Wecker nicht geläutet haben?'
+ ]},
+ {n:'II', paras:['Erst in der Abenddämmerung erwachte Gregor aus seinem schweren ohnmachtähnlichen Schlaf. (Beispieltext gekürzt.)']},
+ {n:'III', paras:['Die schwere Verwundung Gregors, an der er über einen Monat litt, schien selbst den Vater daran erinnert zu haben, daß Gregor trotz seiner gegenwärtigen traurigen und ekelhaften Gestalt ein Familienmitglied war. (Beispieltext gekürzt.)']}
+]};
+const NOTES = [
+ {p:'Figuren/', dir:true},
+ {p:'Figuren/Gregor.md', t:'# Gregor Samsa\n\n- Reisender in Tuchwaren\n- denkt zuerst an den Beruf, nicht an den Körper\n- Frage: Warum keine Panik?\n'},
+ {p:'Figuren/Familie.md', t:'# Familie\n\n- Vater\n- Mutter\n- Grete (Schwester)\n'},
+ {p:'Kapitel I.md', t:'# Kapitel I\n\nDer Einstieg ist absurd nüchtern: kein Schock, sondern Ärger über den Beruf.\n\n> Was ist mit mir geschehen?\n\n- Das Bild der Dame im Pelz: Kontrast zu Gregors Zimmer\n'},
+ {p:'Fragen.md', t:'# Offene Fragen\n\n- Ist die Verwandlung wörtlich oder Metapher?\n'}
+];
+
+/* ---------- Zustand (im Speicher) ---------- */
+const S = {
+ theme:'hell', chapter:0, scroll:0,
+ note:'Kapitel I.md', notes:Object.fromEntries(NOTES.filter(n=>!n.dir).map(n=>[n.p,n.t])),
+ sel:null, // {text, para, x, y, top}
+ chat:null // {excerpt, para, chapter, mode, msgs:[{who,text}], phase:'idle'|'start'|'stream'}
+};
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = (q,r=document)=>r.querySelector(q);
+const app = $('#app');
+const ch = () => BOOK.chapters[S.chapter];
+const pct = () => Math.round(((S.chapter + .42) / BOOK.chapters.length) * 100); // Prototyp: Fortschritt nur angedeutet
+
+function applyTheme(){ document.documentElement.dataset.rt = S.theme==='hell' ? '' : S.theme; }
+
+/* Absätze eines Kapitels, der gesendete Auszug ist vorübergehend hervorgehoben (keine Markierung) */
+function parasHTML(ci){
+ return BOOK.chapters[ci].paras.map((t,i)=>{
+  let h = esc(t);
+  if (S.chat && S.chat.chapter===ci && S.chat.para===i){
+   const e = esc(S.chat.excerpt); h = h.replace(e, '<span class="excerpt-mark">'+e+'</span>');
+  }
+  return '<p data-i="'+i+'">'+h+'</p>';
+ }).join('');
+}
+
+/* ---------- KI-Stub ---------- */
+const FAKE = {
+ erklaeren: ex => 'Einfach gesagt: '+(ex.length<40?'„'+ex+'“ bedeutet hier, ':'')+'Gregor beschreibt seine Lage auffallend sachlich. Statt zu erschrecken, zählt er Einzelheiten auf, als würde er einen Gegenstand inspizieren. Diese Nüchternheit ist typisch für Kafka: Das Ungeheuerliche wird im Ton eines Berichts erzählt, und gerade dieser Kontrast erzeugt die Wirkung.',
+ frage: q => 'Zu deiner Frage („'+q+'“): Aus dem Auszug allein lässt sich sagen, dass Gregor vor allem an Pflicht und Alltag denkt. Mehr Kontext aus dem Buch sehe ich nicht, weil nur der markierte Auszug gesendet wurde.'
+};
+let streamTimer = null;
+function aiReply(text){
+ const c = S.chat; if(!c) return;
+ c.phase='start'; c.msgs.push({who:'ki', text:''}); render();
+ clearTimeout(streamTimer);
+ streamTimer = setTimeout(()=>{
+  c.phase='stream'; const words = text.split(' '); let i=0;
+  const tick=()=>{ if(S.chat!==c) return; const m=c.msgs[c.msgs.length-1]; m.text += (i?' ':'')+words[i++];
+   if(i>=words.length){ c.phase='idle'; } updateChat(); if(c.phase==='stream') streamTimer=setTimeout(tick,35); };
+  tick();
+ }, 1400);
+}
+function startChat(mode){
+ if(!S.sel) return;
+ clearTimeout(streamTimer);
+ S.chat = {excerpt:S.sel.text, para:S.sel.para, chapter:S.chapter, mode, msgs:[], phase:'idle'};
+ S.sel = null; window.getSelection().removeAllRanges();
+ if(mode==='erklaeren'){ S.chat.msgs.push({who:'du', text:'Erkläre diesen Auszug in einfachen Worten.'}); render(); aiReply(FAKE.erklaeren(S.chat.excerpt)); }
+ else { render(); setTimeout(()=>{ const i=$('.ask input'); i&&i.focus(); },30); }
+}
+function closeChat(){ clearTimeout(streamTimer); S.chat=null; render(); }
+function send(input){
+ const q = input.value.trim(); if(!q||!S.chat||S.chat.phase!=='idle') return;
+ S.chat.msgs.push({who:'du', text:q}); input.value=''; aiReply(FAKE.frage(q));
+}
+function chatHTML(){
+ const c = S.chat;
+ if(!c) return '';
+ const msgs = c.msgs.map((m,i)=>{
+  const last = i===c.msgs.length-1;
+  if(m.who==='du') return '<div class="msg me"><b>Du</b>'+esc(m.text)+'</div>';
+  const body = (last&&c.phase==='start') ? '<span class="mute small"><span class="spin"></span>Claude Code startet …</span>' : esc(m.text)+(last&&c.phase==='stream'?' <span class="cursor"></span>':'');
+  return '<div class="msg"><b>Claude</b>'+body+'</div>';
+ }).join('');
+ return '<div class="sent-label"><span>Gesendeter Auszug</span><button class="small" data-act="jump">↪ Stelle</button></div><div class="sent">„'+esc(c.excerpt)+'“</div><p class="privacy">Nur dieser Auszug geht an Claude Code, nichts sonst aus dem Buch.</p>'
+  + '<div class="msgs" id="msgs">'+msgs+'</div>'
+  + '<form class="ask"><input placeholder="'+(c.msgs.length?'Folgefrage …':'Deine Frage zum Auszug …')+'" '+(c.phase!=='idle'?'disabled':'')+'><button class="btn pri">⏎</button></form>'
+  + '<div class="chat-foot">Schließen beendet den KI-Chat endgültig.</div>';
+}
+function updateChat(){
+ // nur den Chatbereich neu zeichnen, damit Eingabe und Scrollposition erhalten bleiben
+ const host = $('[data-chathost]'); if(!host) return;
+ const val = $('.ask input',host)?.value||'';
+ host.innerHTML = chatHTML();
+ const inp=$('.ask input',host); if(inp){ inp.value=val; if(S.chat.phase==='idle' && document.activeElement===document.body) inp.focus(); }
+ const m=$('#msgs',host); if(m) m.scrollTop=m.scrollHeight;
+}
+
+/* ---------- Notizen ---------- */
+function treeHTML(){
+ return '<div class="tree">'+NOTES.map(n=>{
+  const depth = n.p.split('/').length - (n.dir?2:1);
+  const name = n.dir ? '▾ '+n.p.slice(0,-1) : '· '+n.p.split('/').pop();
+  return '<div class="'+(n.dir?'dir':'')+(n.p===S.note?' on':'')+'" style="padding-left:'+(6+depth*14)+'px" '+(n.dir?'':'data-note="'+esc(n.p)+'"')+'>'+esc(name)+'</div>';
+ }).join('')+'<div class="mute" data-act="newnote">＋ Neue Notiz</div></div>';
+}
+function editorHTML(){ return '<textarea class="editor" data-act="edit" spellcheck="false">'+esc(S.notes[S.note]||'')+'</textarea><div class="saved">'+esc(S.note)+' · automatisch gespeichert (Prototyp: nur im Speicher)</div>'; }
+
+/* ---------- Leseansicht ---------- */
+function tocHTML(){ return BOOK.chapters.map((c,i)=>'<div class="'+(i===S.chapter?'on':'')+'" data-ch="'+i+'">Kapitel '+c.n+'</div>').join(''); }
+function view(){
+ const all = BOOK.chapters.map((c,ci)=>'<section data-sec="'+ci+'"><h2>'+c.n+'</h2>'+parasHTML(ci)+'</section>').join('<div style="height:3em"></div>');
+ return '<div class="B '+(S.chat?'':'nochat')+'">'
+  +'<nav class="rail"><button class="small" data-act="lib">‹ Bibliothek</button><div class="bt" style="margin-top:12px">'+esc(BOOK.title)+'</div><div class="au">'+esc(BOOK.author)+'</div>'
+  +'<div class="toc">'+tocHTML()+'</div><div class="prog"><i style="width:'+pct()+'%"></i></div><div class="mute small" style="margin:0 6px">'+pct()+' % · Kapitel '+ch().n+'</div>'
+  +'<div style="margin-top:18px;display:flex;gap:4px;flex-wrap:wrap">'+['hell','sepia','dunkel'].map(t=>'<button class="btn small" data-set="theme" data-v="'+t+'">'+t+'</button>').join('')+'</div></nav>'
+  +'<main class="scroll" id="bscroll"><article class="book">'+all+'</article></main>'
+  +'<div class="gut" id="gut" title="Breite ziehen"></div>'
+  +'<section class="work"><div class="notes">'+treeHTML()+'<div class="ed"><div class="sec"><span>Notiz</span><span class="mute">Markdown</span></div>'+editorHTML()+'</div></div>'
+  +'<div class="hsplit"><span>'+(S.chat?'KI-Chat zum Auszug':'KI-Chat')+'</span>'+(S.chat?'<button class="small" data-act="closechat">Chat beenden ×</button>':'<span>Markiere Text → Erklären / Fragen</span>')+'</div>'
+  +'<div class="chat" data-chathost>'+chatHTML()+'</div></section></div>';
+}
+function afterRender(){
+ const sc=$('#bscroll');
+ sc.scrollTop = S.scroll;
+ sc.addEventListener('scroll',()=>{ S.scroll=sc.scrollTop; let cur=0; sc.querySelectorAll('section').forEach((s,i)=>{ if(s.offsetTop-80<=sc.scrollTop) cur=i; }); if(cur!==S.chapter){ S.chapter=cur; $('.B .rail .toc').innerHTML=tocHTML(); } },{passive:true});
+ const gut=$('#gut'); gut.onpointerdown=e=>{ gut.setPointerCapture(e.pointerId); const B=$('.B'); gut.onpointermove=ev=>{ const r=B.getBoundingClientRect(); const w=Math.min(Math.max(r.right-ev.clientX,300),r.width-420); B.style.setProperty('--split',w+'px'); }; gut.onpointerup=()=>{gut.onpointermove=null}; };
+}
+function render(){
+ applyTheme();
+ const split = $('.B')?.style.getPropertyValue('--split');
+ app.innerHTML = view();
+ if(split) $('.B').style.setProperty('--split',split);
+ afterRender();
+ const m=$('#msgs'); if(m) m.scrollTop=m.scrollHeight;
+}
+
+/* ---------- Auswahl → Popover ---------- */
+let adder=null;
+function removeAdder(){ adder&&adder.remove(); adder=null; }
+function showAdder(){
+ removeAdder(); if(!S.sel) return;
+ adder=document.createElement('div'); adder.className='adder';
+ adder.innerHTML='<button data-a="copy">Kopieren</button><button data-a="erklaeren">Erklären<span class="kbd">E</span></button><button data-a="frage">Fragen<span class="kbd">F</span></button>';
+ document.body.appendChild(adder);
+ const w=adder.offsetWidth; adder.style.left=Math.min(Math.max(S.sel.x-w/2,8),innerWidth-w-8)+'px'; adder.style.top=Math.max(S.sel.top-48,8)+'px';
+ adder.onmousedown=e=>e.preventDefault();
+ adder.onclick=e=>{ const a=e.target.closest('button')?.dataset.a; if(!a) return;
+  if(a==='copy'){ navigator.clipboard?.writeText(S.sel.text).catch(()=>{}); S.sel=null; removeAdder(); window.getSelection().removeAllRanges(); return; }
+  removeAdder(); startChat(a); };
+}
+document.addEventListener('mouseup',e=>{
+ if(e.target instanceof Element && e.target.closest('.adder,.work')) return;
+ setTimeout(()=>{
+  const s=window.getSelection(); const t=s.toString().trim();
+  const p = s.anchorNode && (s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement)?.closest('p[data-i]');
+  if(!t || !p){ S.sel=null; removeAdder(); return; }
+  const r=s.getRangeAt(0).getBoundingClientRect();
+  const sec=p.closest('section[data-sec]'); if(sec) S.chapter=+sec.dataset.sec;
+  S.sel={text:t.replace(/\s+/g,' '), para:+p.dataset.i, x:r.left+r.width/2, y:r.bottom, top:r.top};
+  showAdder();
+ },0);
+});
+
+/* ---------- Klicks ---------- */
+app.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act],[data-ch],[data-note],[data-set]'); if(!b) return;
+ if(b.dataset.ch!=null){ const sec=$('#bscroll section[data-sec="'+b.dataset.ch+'"]'); sec&&sec.scrollIntoView(); return; }
+ if(b.dataset.note){ S.note=b.dataset.note; render(); return; }
+ if(b.dataset.set){ S[b.dataset.set]=b.dataset.v; render(); return; }
+ const a=b.dataset.act;
+ if(a==='closechat') closeChat();
+ else if(a==='newnote'){ let i=1; while(S.notes['Notiz '+i+'.md']!=null) i++; const p='Notiz '+i+'.md'; S.notes[p]='# '+p.slice(0,-3)+'\n\n'; NOTES.push({p,t:''}); S.note=p; render(); }
+ else if(a==='jump'&&S.chat){ const m=$('.excerpt-mark'); m&&m.scrollIntoView({block:'center'}); }
+ else if(a==='lib'){ /* Bibliothek ist nicht Teil dieses Prototyps */ }
+});
+app.addEventListener('input',e=>{ if(e.target.dataset.act==='edit'){ S.notes[S.note]=e.target.value; } });
+app.addEventListener('submit',e=>{ e.preventDefault(); const i=$('input',e.target); i&&send(i); });
+
+/* ---------- Tastatur ---------- */
+document.addEventListener('keydown',e=>{
+ const typing = e.target instanceof Element && e.target.closest('input,textarea,[contenteditable]');
+ if(typing) { if(e.key==='Escape') e.target.blur(); return; }
+ if(S.sel && (e.key==='e'||e.key==='E')){ e.preventDefault(); removeAdder(); startChat('erklaeren'); return; }
+ if(S.sel && (e.key==='f'||e.key==='F')){ e.preventDefault(); removeAdder(); startChat('frage'); return; }
+ if(e.key==='Escape' && S.sel){ S.sel=null; removeAdder(); window.getSelection().removeAllRanges(); }
+});
+
+render();
+}
+</script>
+</body>
+</html>
