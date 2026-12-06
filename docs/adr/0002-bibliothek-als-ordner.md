@@ -1,3 +1,7 @@
+---
+status: superseded by ADR-0008
+---
+
 # Die Bibliothek ist ein frei gewählter Ordner, Bücher werden hineinkopiert
 
 Eine Bibliothek ist ein Ordner, den der Nutzer wie einen Obsidian-Vault selbst auswählt oder anlegt. Darin liegen `Bücher/` (flach), `Notizen/<Buch>/` und `.alexandria/` für interne Daten. Bücher werden per Drag & Drop oder über einen Button in `Bücher/` kopiert. Alles in einem Ordner heißt: Backup und Umzug bestehen aus dem Kopieren dieses einen Ordners.

@@ -14,6 +14,11 @@ Standard-Vokabular: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-
 
 Single-context: eine `GLOSSARY.md` und `docs/adr/` im Repo-Root. Siehe `docs/agents/domain.md`.
 
-## Git
+## Sprache
 
-Commit-Nachrichten, PR-Titel und PR-Beschreibungen werden auf **Englisch** geschrieben, auch wenn die Unterhaltung, Issues oder Doku auf Deutsch sind.
+Faustregel: **Technisches ist Englisch, Inhaltliches ist Deutsch.**
+
+- **Englisch:** Commit-Nachrichten, PR-Titel und PR-Beschreibungen, Code (Bezeichner, Kommentare) und alle Datei- und Ordnernamen, die die App selbst festlegt (z. B. `notes/`, `archive/`, `books/`).
+- **Deutsch:** alle Doku (Glossar, ADRs, Recherche, Issues, PRD) und alles, was der Nutzer in der Oberfläche sieht (im MVP nur Deutsch).
+
+Das gilt auch, wenn die Unterhaltung auf Deutsch ist.

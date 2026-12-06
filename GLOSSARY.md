@@ -2,58 +2,78 @@
 
 Ein lokaler Reader für digitale Bücher, der Lesen, eigene Notizen und KI-Hilfe zu Textstellen in einem Fenster vereint. Bücher verlassen dabei nie den eigenen Rechner.
 
+_Code_ nennt den englischen Namen des Begriffs im Code. _Avoid_ gilt für deutsche Texte wie Doku und Oberfläche.
+
 ## Bibliothek und Bücher
 
 **Bibliothek**:
-Ein vom Nutzer gewählter Ordner, der alle **Bücher**, alle **Notizordner** und die internen Daten der App enthält, vergleichbar mit einem Obsidian-Vault.
+Ein vom Nutzer gewählter, synchronisierbarer Ordner mit allen **Notizordnern** und dem **Lesefortschritt** aller **Bücher**. Die **Bücher** selbst liegen nicht darin.
+_Code_: `library`
 _Avoid_: Vault, Projekt, Sammlung
 
 **Buch**:
-Eine digitale Buchdatei (zunächst nur EPUB), die in der **Bibliothek** liegt und dort von der App nie verändert wird.
+Eine digitale Buchdatei (zunächst nur EPUB), die lokal auf dem jeweiligen Rechner liegt und von der App nie verändert wird.
+_Code_: `book`
 _Avoid_: Dokument, Datei, Titel
 
 **Buch-ID**:
 Die dauerhafte Kennung eines **Buchs**, über die **Notizordner** und **Lesefortschritt** mit ihm verbunden bleiben, auch wenn Dateiname oder Inhalt sich ändern.
+_Code_: `bookId`
 _Avoid_: ISBN, Hash
 
 **Lesefortschritt**:
 Die zuletzt gelesene Stelle in einem **Buch**.
+_Code_: `readingProgress`
 _Avoid_: Lesezeichen, Position
+
+**Archiv**:
+Der Teil der **Bibliothek**, in dem **Notizordner** und **Lesefortschritt** entfernter **Bücher** aufbewahrt werden, bis das **Buch** wieder hinzugefügt oder endgültig gelöscht wird.
+_Code_: `archive`
+_Avoid_: Papierkorb, Ablage
 
 ## Notizen
 
 **Notizordner**:
 Der zu genau einem **Buch** gehörende Ordner, in dem der Nutzer **Notizen** und Unterordner frei anlegt.
+_Code_: `noteFolder`
 _Avoid_: Buchnotiz, Notizbereich
 
 **Notiz**:
 Eine vom Nutzer selbst geschriebene Markdown-Datei in einem **Notizordner**.
+_Code_: `note`
 _Avoid_: Kommentar, Annotation
 
-**Textreferenz** _(noch nicht konzipiert)_:
+**Textreferenz** _(noch nicht konzipiert, nach dem MVP)_:
 Ein Verweis aus einer **Notiz** auf genau eine Stelle in einem **Buch**.
+_Code_: `textReference`
 _Avoid_: Link, Zitat, Begriff
 
 **Markierung** _(nach dem MVP)_:
 Eine farbig hervorgehobene Textstelle in einem **Buch**, ohne eigenen Text.
+_Code_: `highlight`
 _Avoid_: Highlight, Unterstreichung
 
-## KI
+## KI _(nach dem MVP)_
 
 **Auszug**:
 Eine vom Nutzer markierte Textstelle, die als einziger Buchinhalt an einen **KI-Anbieter** gesendet wird.
+_Code_: `excerpt`
 _Avoid_: Snippet, Zitat, Markierung
 
 **KI-Chat**:
 Ein flüchtiges Gespräch über genau einen **Auszug**, das beim Schließen verschwindet.
+_Code_: `aiChat`
 _Avoid_: Konversation, Session
 
 **Erklären**:
 Die KI-Aktion, die einen **KI-Chat** mit der Bitte beginnt, den **Auszug** in einfachen Worten zu erklären.
+_Code_: `explain`
 
 **Fragen**:
 Die KI-Aktion, die einen leeren **KI-Chat** öffnet, in dem der Nutzer eine eigene Frage zum **Auszug** stellt.
+_Code_: `ask`
 
 **KI-Anbieter**:
-Der Dienst oder das Modell, das die Antworten in einem **KI-Chat** erzeugt (im MVP das lokal installierte Claude Code).
+Der Dienst oder das Modell, das die Antworten in einem **KI-Chat** erzeugt (zunächst das lokal installierte Claude Code).
+_Code_: `aiProvider`
 _Avoid_: Provider, Backend
