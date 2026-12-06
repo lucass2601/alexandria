@@ -8,6 +8,16 @@ const archiveFolder = 'archive';
 const appFolder = '.alexandria';
 const bookDataFolder = join(appFolder, 'books');
 
+/** The folder that holds the note folders of all books. */
+export function notesFolderOf(libraryPath: string): string {
+  return join(libraryPath, notesFolder);
+}
+
+/** The folder that holds one book data file per book. */
+export function bookDataFolderOf(libraryPath: string): string {
+  return join(libraryPath, bookDataFolder);
+}
+
 /**
  * A folder is a library if it holds the app folder. A folder without it is never treated
  * as a library, so Alexandria never mistakes an empty or half-synced folder for one.

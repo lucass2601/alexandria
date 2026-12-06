@@ -1,0 +1,97 @@
+// The book data files in the library: one JSON file per book in `.alexandria/books/`.
+// A book is part of the library exactly when its file is there. One file per book means two
+// machines working on different books never touch the same file while syncing.
+import { readdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { storageNameOf } from './book-id';
+import { isFileNotFound, writeFileAtomically } from './files';
+import { bookDataFolderOf } from './library-folder';
+
+export interface BookData {
+  bookId: string;
+  title: string;
+  /** All authors, joined with a comma. Empty if the book names none. */
+  author: string;
+  /** Fingerprints of every file known for this book, on any machine. */
+  fingerprints: string[];
+  /** When the book was last opened for reading, on any machine (ISO 8601). */
+  lastOpenedAt?: string;
+}
+
+const extension = '.json';
+
+function bookDataPath(libraryPath: string, bookId: string): string {
+  return join(bookDataFolderOf(libraryPath), storageNameOf(bookId) + extension);
+}
+
+/** The data of every book in the library. Files that cannot be read are left out. */
+export async function readAllBookData(libraryPath: string): Promise<BookData[]> {
+  const folder = bookDataFolderOf(libraryPath);
+  const names = (await readdir(folder)).filter((name) => name.endsWith(extension));
+  const books = await Promise.all(
+    names.map(async (name) => {
+      const book = await readBookDataFile(join(folder, name));
+      // A file under another name is not the file of its book (e.g. a sync client's conflict copy).
+      return book && storageNameOf(book.bookId) + extension === name ? book : undefined;
+    }),
+  );
+  return books.filter((book) => book !== undefined);
+}
+
+/** The data of one book, or `undefined` if the book is not in the library. */
+export async function readBookData(
+  libraryPath: string,
+  bookId: string,
+): Promise<BookData | undefined> {
+  return readBookDataFile(bookDataPath(libraryPath, bookId));
+}
+
+/**
+ * Writes the data of a book. Fields this version of Alexandria does not know are kept, so an
+ * older version on another machine never drops what a newer one has written.
+ */
+export async function writeBookData(libraryPath: string, book: BookData): Promise<void> {
+  const path = bookDataPath(libraryPath, book.bookId);
+  const stored = (await readJsonObject(path)) ?? {};
+  await writeFileAtomically(path, JSON.stringify({ ...stored, ...book }, null, 2) + '\n');
+}
+
+async function readBookDataFile(path: string): Promise<BookData | undefined> {
+  const stored = await readJsonObject(path);
+  return stored && parseBookData(stored);
+}
+
+/** The JSON object in the file, or `undefined` if there is none or it is unreadable. */
+async function readJsonObject(path: string): Promise<Record<string, unknown> | undefined> {
+  let content: string;
+  try {
+    content = await readFile(path, 'utf8');
+  } catch (error) {
+    if (isFileNotFound(error)) return undefined;
+    throw error;
+  }
+  try {
+    const parsed: unknown = JSON.parse(content);
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseBookData(stored: Record<string, unknown>): BookData | undefined {
+  const { bookId, title, author, fingerprints, lastOpenedAt } = stored;
+  if (typeof bookId !== 'string' || typeof title !== 'string' || typeof author !== 'string') {
+    return undefined;
+  }
+  return {
+    bookId,
+    title,
+    author,
+    fingerprints: Array.isArray(fingerprints)
+      ? fingerprints.filter((fingerprint) => typeof fingerprint === 'string')
+      : [],
+    ...(typeof lastOpenedAt === 'string' && { lastOpenedAt }),
+  };
+}

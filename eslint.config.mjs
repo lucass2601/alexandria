@@ -30,6 +30,7 @@ export default defineConfig(
       'src/main/**/*.ts',
       'src/preload/**/*.ts',
       'e2e/**/*.ts',
+      'test-support/**/*.ts',
       '*.config.ts',
       '*.config.mts',
     ],

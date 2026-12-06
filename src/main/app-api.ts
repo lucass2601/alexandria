@@ -1,26 +1,37 @@
 import type { AlexandriaApi } from '../shared/api';
 import type { Library } from './library/library';
 
-/** Asks the reader for a folder. Resolves to `undefined` if the reader cancels. */
-export type ChooseFolder = (
-  purpose: 'existingLibrary' | 'newLibrary',
-) => Promise<string | undefined>;
+/** The system dialogs the app needs. Each resolves to `undefined` if the reader cancels. */
+export interface SystemDialogs {
+  /** Asks the reader for a folder. */
+  chooseFolder(purpose: 'existingLibrary' | 'newLibrary'): Promise<string | undefined>;
+  /** Asks the reader for an EPUB file to add to the library. */
+  chooseBookFile(): Promise<string | undefined>;
+}
 
 /** The API the renderer sees: the library module plus the system dialogs it needs. */
-export function createAppApi(library: Library, chooseFolder: ChooseFolder): AlexandriaApi {
+export function createAppApi(library: Library, dialogs: SystemDialogs): AlexandriaApi {
   return {
     openSavedLibrary: () => library.openSavedLibrary(),
 
     async chooseExistingLibrary() {
-      const folder = await chooseFolder('existingLibrary');
+      const folder = await dialogs.chooseFolder('existingLibrary');
       if (folder === undefined) return { status: 'canceled' };
       return library.openExistingLibrary(folder);
     },
 
     async chooseNewLibrary() {
-      const folder = await chooseFolder('newLibrary');
+      const folder = await dialogs.chooseFolder('newLibrary');
       if (folder === undefined) return { status: 'canceled' };
       return library.createNewLibrary(folder);
     },
+
+    async chooseBookToAdd() {
+      const file = await dialogs.chooseBookFile();
+      if (file === undefined) return { status: 'canceled' };
+      return library.addBook(file);
+    },
+
+    listBooks: () => library.listBooks(),
   };
 }

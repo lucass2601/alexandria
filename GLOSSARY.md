@@ -21,6 +21,16 @@ Die dauerhafte Kennung eines **Buchs**, über die **Notizordner** und **Lesefort
 _Code_: `bookId`
 _Avoid_: ISBN, Hash
 
+**Fingerabdruck**:
+Ein Hash über den Inhalt einer Buchdatei. Er erkennt dieselbe Datei wieder und ordnet ein **Buch** ohne eingebettete Kennung auf jedem Rechner seiner **Buch-ID** zu.
+_Code_: `fingerprint`
+_Avoid_: Prüfsumme, Buch-ID
+
+**Lokale Kopie**:
+Die Kopie einer Buchdatei im **App-Datenordner**, eine pro **Buch-ID**. Ein **Buch** ist genau dann auf diesem Rechner vorhanden, wenn es seine lokale Kopie gibt.
+_Code_: `localCopy`
+_Avoid_: Original, Cache
+
 **Lesefortschritt**:
 Die zuletzt gelesene Stelle in einem **Buch**.
 _Code_: `readingProgress`

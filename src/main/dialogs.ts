@@ -1,22 +1,34 @@
 import { dialog, type BrowserWindow } from 'electron';
-import type { ChooseFolder } from './app-api';
+import type { SystemDialogs } from './app-api';
 
 const folderDialogTexts = {
   existingLibrary: { title: 'Bestehende Bibliothek öffnen', buttonLabel: 'Bibliothek öffnen' },
   newLibrary: { title: 'Ordner für die neue Bibliothek wählen', buttonLabel: 'Bibliothek anlegen' },
 } as const;
 
-/** The system folder dialog. End-to-end tests replace `dialog.showOpenDialog` in the main process. */
-export function systemFolderDialog(window: () => BrowserWindow | undefined): ChooseFolder {
-  return async (purpose) => {
-    const options: Electron.OpenDialogOptions = {
-      ...folderDialogTexts[purpose],
-      properties: ['openDirectory', 'createDirectory'],
-    };
+/** The dialogs of the system. End-to-end tests replace `dialog.showOpenDialog` in the main process. */
+export function systemDialogs(window: () => BrowserWindow | undefined): SystemDialogs {
+  async function chooseOne(options: Electron.OpenDialogOptions): Promise<string | undefined> {
     const parent = window();
     const result = await (parent
       ? dialog.showOpenDialog(parent, options)
       : dialog.showOpenDialog(options));
     return result.canceled ? undefined : result.filePaths[0];
+  }
+
+  return {
+    chooseFolder: (purpose) =>
+      chooseOne({
+        ...folderDialogTexts[purpose],
+        properties: ['openDirectory', 'createDirectory'],
+      }),
+
+    chooseBookFile: () =>
+      chooseOne({
+        title: 'Buch hinzufügen',
+        buttonLabel: 'Hinzufügen',
+        filters: [{ name: 'E-Books (EPUB)', extensions: ['epub'] }],
+        properties: ['openFile'],
+      }),
   };
 }

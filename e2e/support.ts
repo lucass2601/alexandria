@@ -1,0 +1,66 @@
+// Helpers for the end-to-end tests (Seam 2): the built app with a temporary app data folder and
+// the system dialogs replaced in the main process.
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  _electron as electron,
+  expect,
+  type ElectronApplication,
+  type Page,
+} from '@playwright/test';
+
+const temporaryFolders: string[] = [];
+
+/** A fresh, empty folder. Call {@link removeTemporaryFolders} after each test. */
+export async function temporaryFolder(): Promise<string> {
+  const folder = await mkdtemp(join(tmpdir(), 'alexandria-e2e-'));
+  temporaryFolders.push(folder);
+  return folder;
+}
+
+export async function removeTemporaryFolders(): Promise<void> {
+  await Promise.all(
+    temporaryFolders.splice(0).map((folder) => rm(folder, { recursive: true, force: true })),
+  );
+}
+
+/** Starts the built app with its own app data folder, as if on a fresh machine. */
+export function launchApp(appDataPath: string): Promise<ElectronApplication> {
+  return electron.launch({
+    args: ['.'],
+    env: { ...process.env, ALEXANDRIA_APP_DATA_DIR: appDataPath },
+  });
+}
+
+/** Replaces the system open dialog in the main process: it answers with the given path. */
+export async function answerOpenDialogWith(app: ElectronApplication, path: string): Promise<void> {
+  await app.evaluate(({ dialog }, chosenPath) => {
+    dialog.showOpenDialog = () => Promise.resolve({ canceled: false, filePaths: [chosenPath] });
+  }, path);
+}
+
+/** Starts the app on a fresh machine and creates a new library there. */
+export async function launchWithNewLibrary(
+  appDataPath: string,
+  libraryPath: string,
+): Promise<{ app: ElectronApplication; window: Page }> {
+  const app = await launchApp(appDataPath);
+  await answerOpenDialogWith(app, libraryPath);
+  const window = await app.firstWindow();
+  await window.getByRole('button', { name: 'Neue Bibliothek anlegen' }).click();
+  await expect(libraryHeading(window)).toBeVisible();
+  return { app, window };
+}
+
+export function libraryHeading(window: Page) {
+  return window.getByRole('heading', { name: 'Bibliothek', exact: true });
+}
+
+export async function isFolder(path: string): Promise<boolean> {
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return false;
+  }
+}

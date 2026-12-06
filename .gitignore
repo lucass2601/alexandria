@@ -3,3 +3,29 @@ out/
 test-results/
 playwright-report/
 *.log
+
+# Empty mount points that the sandbox of the unattended loop (loop/sandbox.json) places in the
+# repo while it runs. Never project files. Prettier reads this file too and must skip them.
+/.bash_profile
+/.bashrc
+/.gitconfig
+/.gitmodules
+/.profile
+/.ripgreprc
+/.zprofile
+/.zshrc
+/.mcp.json
+/.idea
+/.vscode
+/.claude/agents
+/.claude/commands
+/.claude/hooks
+/.claude/launch.json
+/.claude/loop.md
+/.claude/output-styles
+/.claude/routines
+/.claude/scheduled_tasks.json
+/.claude/settings.json
+/.claude/skills
+/.claude/workflows
+/.claude/.cc-writes

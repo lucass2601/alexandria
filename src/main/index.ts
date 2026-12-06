@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, shell } from 'electron';
 import { createAppApi } from './app-api';
-import { systemFolderDialog } from './dialogs';
+import { systemDialogs } from './dialogs';
 import { serveApi } from './ipc';
 import { createLibrary } from './library/library';
 import { installApplicationMenu } from './menu';
@@ -61,7 +61,7 @@ void app.whenReady().then(() => {
   serveApi(
     createAppApi(
       library,
-      systemFolderDialog(() => mainWindow),
+      systemDialogs(() => mainWindow),
     ),
   );
   installApplicationMenu();

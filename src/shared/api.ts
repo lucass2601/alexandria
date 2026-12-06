@@ -21,15 +21,35 @@ export interface NewLibraryCreation {
   libraryPath: string;
 }
 
-/** The reader closed the system folder dialog without choosing a folder. */
-export interface FolderChoiceCanceled {
+/** A book as the library view lists it. */
+export interface BookSummary {
+  bookId: string;
+  title: string;
+  /** All authors, joined with a comma. Empty if the book names none. */
+  author: string;
+  /** Whether this machine has a local copy of the book. */
+  availableOnThisMachine: boolean;
+}
+
+/** Result of adding a book file to the library. */
+export type BookAddition =
+  | { status: 'added'; book: BookSummary }
+  /** This machine already has a copy of the book. Nothing was changed. */
+  | { status: 'alreadyExists'; book: BookSummary };
+
+/** The reader closed a system dialog without choosing anything. */
+export interface DialogCanceled {
   status: 'canceled';
 }
 
 export interface AlexandriaApi {
   openSavedLibrary(): Promise<SavedLibraryOpening>;
-  chooseExistingLibrary(): Promise<ExistingLibraryOpening | FolderChoiceCanceled>;
-  chooseNewLibrary(): Promise<NewLibraryCreation | FolderChoiceCanceled>;
+  chooseExistingLibrary(): Promise<ExistingLibraryOpening | DialogCanceled>;
+  chooseNewLibrary(): Promise<NewLibraryCreation | DialogCanceled>;
+  /** Lets the reader choose an EPUB file and adds it to the open library. */
+  chooseBookToAdd(): Promise<BookAddition | DialogCanceled>;
+  /** The books of the open library, most recently opened first, never opened ones last. */
+  listBooks(): Promise<BookSummary[]>;
 }
 
 export type AlexandriaApiMethod = keyof AlexandriaApi;
@@ -39,6 +59,8 @@ export const alexandriaApiMethods = [
   'openSavedLibrary',
   'chooseExistingLibrary',
   'chooseNewLibrary',
+  'chooseBookToAdd',
+  'listBooks',
 ] as const satisfies readonly AlexandriaApiMethod[];
 
 type MissingApiMethod = Exclude<AlexandriaApiMethod, (typeof alexandriaApiMethods)[number]>;

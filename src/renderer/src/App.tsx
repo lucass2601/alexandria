@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { LibraryNotFoundScreen } from './screens/LibraryNotFoundScreen';
 import { LibraryView } from './screens/LibraryView';
 import { WelcomeScreen } from './screens/WelcomeScreen';
@@ -26,9 +26,10 @@ export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'starting' });
   const [failure, setFailure] = useState<string>();
 
-  function showFailure(error: unknown) {
+  // Stable, because screens load their data in effects that depend on it.
+  const showFailure = useCallback((error: unknown) => {
     setFailure(error instanceof Error ? error.message : String(error));
-  }
+  }, []);
 
   useEffect(() => {
     let current = true;
@@ -43,7 +44,7 @@ export function App() {
     return () => {
       current = false;
     };
-  }, []);
+  }, [showFailure]);
 
   function retryOpeningSavedLibrary() {
     setFailure(undefined);
@@ -75,7 +76,7 @@ export function App() {
           />
         );
       case 'library':
-        return <LibraryView libraryPath={screen.libraryPath} />;
+        return <LibraryView libraryPath={screen.libraryPath} onFailure={showFailure} />;
     }
   }
 

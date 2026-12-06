@@ -22,3 +22,27 @@ Notes for next iterations:
 - WSL needs `sudo apt install libnss3 libasound2t64` for Electron. Installed by user after #9; `npm run check` verified green without workarounds.
 - Library module is stateless so far; book ops will need the opened library path (keep it in the module after open/create).
 - moveToTrash and now are passed but unused yet.
+
+## #10 Buch hinzufügen und Bibliotheksliste (2026-12-06) — done
+
+Built:
+- Library module is now stateful: remembers the opened library (openSavedLibrary/openExisting/createNew). Book ops fail if none open or library folder gone (never recreate a vanished library; writeFileAtomically no longer mkdirs).
+- New ops: addBook(filePath) -> added | alreadyExists; listBooks() -> BookSummary[] (bookId, title, author, availableOnThisMachine); openBook(bookId) -> opened {bookPath} | notOnThisMachine, sets lastOpenedAt (module only, no UI yet; #11 adds UI + returns reading progress).
+- Files in src/main/library/: epub.ts (readEpubMetadata, NotAnEpubError), book-data.ts (.alexandria/books/<sha256(bookId)>.json, keeps unknown fields on write, skips unreadable + misnamed files e.g. sync conflict copies), book-id.ts (newBookId urn:uuid:…, storageNameOf, fingerprintOf = sha256 hex), local-copies.ts (appData/books/<sha256(bookId)>.epub), note-folders.ts (find by .alexandria-book marker recursively, create with simple safe name + " (2)" suffix), files.ts (writeFileAtomically, isFileNotFound).
+- API: chooseBookToAdd (system file dialog, EPUB filter), listBooks. SystemDialogs interface replaces ChooseFolder; FolderChoiceCanceled renamed DialogCanceled.
+- UI: LibraryView loads list, "Buch hinzufügen" button, list aria-label "Bücher", notice "Dieses Buch existiert bereits".
+- Tests: books.test.ts (21, incl. two machines). Helpers: src/main/library/test-support.ts (temporaryFolder, testClock, machine, startOn), test-support/epub.ts (buildEpub/writeEpub, shared with e2e), e2e/support.ts. e2e/library-view.spec.ts (add + restart after deleting original; alreadyExists).
+- ADR 0011 (fflate + @xmldom/xmldom). Glossary: Fingerabdruck, Lokale Kopie.
+
+Decisions:
+- addBook order: read once -> metadata + fingerprint + copy from same bytes; local copy, note folder, book data file last.
+- Known book (same bookId, or no identifier + known fingerprint) without local copy (2nd machine): copy locally, reuse note folder, keep title/author, add fingerprint if new.
+- Known book WITH local copy -> alreadyExists, nothing changed. #14 must split this: same fingerprint = alreadyExists, other fingerprint = ask to replace. Unsupported/DRM currently throw NotAnEpubError (generic failure banner) -> #14 turns them into results.
+- Book without identifier: unique-identifier must point to a dc:identifier; otherwise new urn:uuid (no fallback to other identifiers, per ticket).
+- No title -> file name without extension. Never opened books sorted by title (Intl.Collator 'de').
+- Note folder naming is the simple version (forbidden chars -> _, 100 graphemes, trailing dots/spaces, reserved names, " (2)"). #16 replaces suffix with " – <Autor>" then number.
+
+Sandbox notes (first iteration inside loop/sandbox.json):
+- Sandbox places empty mount points (.bashrc, .zshrc, .claude/agents …) in the repo; prettier failed on them (EACCES). Listed them in .gitignore (prettier 3 reads it). Stage files by name anyway.
+- npm cache ~/.npm is read-only: use `npm install --cache $TMPDIR/npm-cache` (TMPDIR=/tmp/claude-1000).
+- Not verified: visual look of the library list (no screenshot possible; QA by hand).
