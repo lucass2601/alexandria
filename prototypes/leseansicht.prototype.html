@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alexandria Leseansicht Prototyp</title>
+<!--
+  PROTOTYP – Wegwerfcode. Nicht in die App übernehmen, sondern neu schreiben.
+  Frage: Wie soll die Leseansicht von Alexandria aussehen (Buch + Notizen + KI-Chat)?
+  Plan: Vier strukturell verschiedene Varianten auf einer Seite, umschaltbar über
+        ?variant=A|B|C|D oder #A..#D und die schwebende Leiste unten (Umschalt+←/→).
+  Grundlage: docs/research/ebook-reader-designprinzipien.md, Abschnitte 7 und 8.
+  Kein Speichern, keine echte KI: Alles lebt im Speicher, die KI ist ein Stub.
+-->
+<style>
+/*
+  VOICE   ruhig, buchnah, Werkzeug statt Plakat
+  IDEA    ein aufgeschlagenes Buch mit Notizheft daneben
+  PICTURE die Leseansicht selbst, jede Variante füllt den Bildschirm
+  COLOUR  Themes aus der Recherche 7.6: Hell, Sepia, Dunkel
+  TYPE    Literata (Buch) + Inter (UI), getrennt wie in 7.5 empfohlen
+*/
+@import url('https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Inter:wght@400;500;600&display=swap');
+:root{--bg:#fbfaf7;--ink:#1f1f1f;--mute:#6b6760;--line:#e4e0d8;--panel:#f3f1ec;--acc:#2f5d8a;--sel:#cfe0f3;--hl:#fff1b8;
+  --book:'Literata',Georgia,serif;--ui:'Inter',system-ui,sans-serif;--fs:20px;--lh:1.5;--measure:34em}
+:root[data-rt=sepia]{--bg:#F4ECD8;--ink:#5B4636;--mute:#8a7560;--line:#e2d6bb;--panel:#ece2c9;--acc:#8a4b20;--sel:#e6d2a6;--hl:#f0dc9c}
+:root[data-rt=dunkel]{--bg:#2E3440;--ink:#D8DEE9;--mute:#9aa3b2;--line:#3f4757;--panel:#353c4a;--acc:#88c0d0;--sel:#4c566a;--hl:#5e5a3d}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--ui);overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;border-radius:6px;padding:6px 10px}
+button:hover{background:color-mix(in srgb,var(--ink) 8%,transparent)}
+button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.btn{border:1px solid var(--line)}
+.btn.pri{background:var(--acc);color:var(--bg);border-color:var(--acc)}
+.kbd{font:11px var(--ui);border:1px solid var(--line);border-radius:4px;padding:0 4px;color:var(--mute)}
+.mute{color:var(--mute)}
+.small{font-size:12.5px}
+::selection{background:var(--sel)}
+#app{height:100%}
+
+/* Buchtext, gemeinsam */
+.book{font-family:var(--book);font-size:var(--fs);line-height:var(--lh);max-width:var(--measure);margin:0 auto;hyphens:auto}
+.book h2{font-weight:600;font-size:1.1em;text-align:center;margin:0 0 1.2em;letter-spacing:.05em}
+.book p{margin:0}
+.book p+p{text-indent:1.2em}
+.excerpt-mark{background:var(--hl);border-radius:2px}
+
+/* Auswahl-Popover (A, B, D) */
+.adder{position:fixed;z-index:40;display:flex;gap:2px;background:var(--ink);color:var(--bg);border-radius:8px;padding:4px;box-shadow:0 6px 20px rgba(0,0,0,.25);font:13px var(--ui)}
+.adder button{color:var(--bg);padding:6px 10px}
+.adder button:hover{background:color-mix(in srgb,var(--bg) 18%,transparent)}
+.adder .kbd{border-color:color-mix(in srgb,var(--bg) 40%,transparent);color:color-mix(in srgb,var(--bg) 70%,transparent);margin-left:4px}
+
+/* KI-Chat, gemeinsame Bausteine */
+.sent{border-left:3px solid var(--acc);padding:6px 10px;font-family:var(--book);font-size:14px;line-height:1.45;background:color-mix(in srgb,var(--acc) 7%,transparent);border-radius:0 6px 6px 0;max-height:9.5em;overflow:auto}
+.sent-label{font-size:11.5px;font-weight:600;color:var(--mute);margin:0 0 4px;display:flex;justify-content:space-between;align-items:center}
+.privacy{font-size:12px;color:var(--mute);margin:6px 0 0}
+.msgs{display:flex;flex-direction:column;gap:10px;padding:10px 0;overflow:auto}
+.msg{font-size:14px;line-height:1.5}
+.msg b{display:block;font-size:11.5px;color:var(--mute);font-weight:600}
+.msg.me{background:var(--panel);padding:8px 10px;border-radius:8px}
+.cursor{display:inline-block;width:.5em;height:1em;background:var(--ink);vertical-align:-2px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.spin{display:inline-block;width:10px;height:10px;border:2px solid var(--mute);border-right-color:transparent;border-radius:50%;animation:rot .8s linear infinite;vertical-align:-1px;margin-right:6px}
+@keyframes rot{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.cursor,.spin{animation:none}}
+.ask{display:flex;gap:6px;margin-top:6px}
+.ask input{flex:1;font:14px var(--ui);padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.chat-foot{font-size:11.5px;color:var(--mute);margin-top:6px}
+.empty{color:var(--mute);font-size:13.5px;padding:16px 4px;line-height:1.5}
+
+/* Notizen, gemeinsame Bausteine */
+.tree{font-size:13.5px;padding:4px 0}
+.tree div{padding:3px 6px;border-radius:5px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tree div:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}
+.tree .on{background:color-mix(in srgb,var(--acc) 16%,transparent);font-weight:500}
+.tree .dir{color:var(--mute)}
+.editor{width:100%;flex:1;resize:none;border:0;background:transparent;color:var(--ink);font:14px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;padding:10px 4px;outline:none}
+.saved{font-size:11.5px;color:var(--mute)}
+
+/* ===== Variante A: Drei Zonen ===== */
+.A{display:grid;grid-template-rows:auto 1fr auto;height:100%}
+.A .top{display:flex;align-items:center;gap:4px;padding:6px 12px;border-bottom:1px solid var(--line);transition:opacity .25s;font-size:13.5px}
+.A .top.hide{opacity:0}
+.A .top:hover{opacity:1}
+.A .top .t{flex:1;text-align:center;color:var(--mute)}
+.A .mid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;min-height:0}
+.A .drawer{width:0;overflow:hidden;border-right:1px solid transparent;transition:width .2s;background:var(--panel)}
+.A .drawer.open{width:220px;border-color:var(--line)}
+.A .drawer .in{width:220px;padding:14px}
+.A .drawer h4,.A .panel h4{margin:0 0 8px;font-size:11.5px;color:var(--mute);font-weight:600}
+.A .toc div{padding:6px 8px;border-radius:6px;cursor:pointer;font-size:14px}
+.A .toc .on{background:color-mix(in srgb,var(--acc) 14%,transparent);font-weight:500}
+.A .page{position:relative;overflow:hidden;padding:40px 56px}
+.A .pager{height:100%;overflow:hidden;font-size:var(--fs);max-width:var(--measure);margin:0 auto}
+.A .pager .book{height:100%}
+.A .edge{position:absolute;top:0;bottom:0;width:56px;display:flex;align-items:center;justify-content:center;color:var(--mute);opacity:0;font-size:22px}
+.A .edge:hover{opacity:1}
+.A .edge.l{left:0}.A .edge.r{right:0}
+.A .panel{width:360px;border-left:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0;position:relative}
+.A .panel.closed{display:none}
+.A .tabs{display:flex;gap:2px;padding:8px 8px 0;border-bottom:1px solid var(--line)}
+.A .tabs button{border-radius:6px 6px 0 0;font-size:13.5px;padding:8px 12px}
+.A .tabs .on{background:var(--bg);font-weight:600}
+.A .pbody{flex:1;display:flex;flex-direction:column;min-height:0;padding:12px 14px;background:var(--bg)}
+.A .foot{display:flex;justify-content:space-between;padding:6px 16px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line)}
+.A .aa{position:absolute;top:44px;right:120px;z-index:30;width:280px;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.15);padding:14px;font-size:13.5px}
+.A .aa .row{display:flex;justify-content:space-between;align-items:center;margin:8px 0}
+.A .aa .seg{display:flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.A .aa .seg button{border-radius:0;padding:5px 9px;font-size:12.5px}
+.A .aa .seg .on{background:var(--acc);color:var(--bg)}
+@media(max-width:900px){.A .panel{position:absolute;right:0;top:0;bottom:0;z-index:20;box-shadow:-10px 0 30px rgba(0,0,0,.18)}.A .mid{position:relative}.A .page{padding:28px 20px}}
+
+/* ===== Variante B: Arbeitsplatz ===== */
+.B{display:grid;grid-template-columns:200px minmax(0,1fr) 6px minmax(300px,var(--split,42%));height:100%}
+.B .rail{border-right:1px solid var(--line);padding:14px 10px;overflow:auto;font-size:13.5px;background:var(--panel)}
+.B .rail .bt{font-family:var(--book);font-weight:600;font-size:15px;margin:2px 6px 2px}
+.B .rail .au{color:var(--mute);margin:0 6px 14px;font-size:12.5px}
+.B .rail .toc div{padding:5px 6px;border-radius:5px;cursor:pointer}
+.B .rail .toc .on{font-weight:600;color:var(--acc)}
+.B .prog{height:3px;background:var(--line);border-radius:2px;margin:12px 6px 4px}
+.B .prog i{display:block;height:100%;background:var(--acc);border-radius:2px}
+.B .scroll{overflow:auto;padding:48px 40px 30vh;scroll-behavior:smooth}
+.B .gut{cursor:col-resize;background:var(--line);opacity:.6}
+.B .gut:hover{background:var(--acc)}
+.B .work{display:grid;grid-template-rows:minmax(0,1fr) auto minmax(0,var(--chath,46%));min-height:0;border-left:1px solid var(--line)}
+.B .notes{display:grid;grid-template-columns:150px minmax(0,1fr);min-height:0}
+.B .notes .tree{border-right:1px solid var(--line);overflow:auto;padding:10px 6px;background:var(--panel)}
+.B .notes .ed{display:flex;flex-direction:column;min-height:0;padding:8px 14px}
+.B .sec{font-size:11.5px;font-weight:600;color:var(--mute);display:flex;justify-content:space-between;align-items:center;padding:6px 0}
+.B .hsplit{border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--panel);font-size:12px;padding:4px 12px;display:flex;justify-content:space-between;align-items:center;color:var(--mute)}
+.B .chat{display:flex;flex-direction:column;min-height:0;padding:10px 14px}
+.B .chat .msgs{flex:1}
+.B.nochat .work{grid-template-rows:minmax(0,1fr) auto 0}
+.B.nochat .chat{display:none}
+@media(max-width:1000px){.B{grid-template-columns:minmax(0,1fr) minmax(280px,45%)}.B .rail{display:none}.B .gut{display:none}.B .notes{grid-template-columns:minmax(0,1fr)}.B .notes .tree{display:none}}
+
+/* ===== Variante C: Fokus ===== */
+.C{height:100%;position:relative}
+.C .spread{height:100%;padding:64px max(6vw,32px) 56px;overflow:hidden}
+.C .cols{height:100%;column-count:2;column-gap:7vw;column-fill:auto;font-family:var(--book);font-size:calc(var(--fs) - 1px);line-height:var(--lh);hyphens:auto;max-width:calc(var(--measure)*2 + 7vw);margin:0 auto}
+.C .cols h2{column-span:all;text-align:center;font-weight:600;font-size:1.1em;margin:0 0 1.4em;letter-spacing:.05em}
+.C .cols p{margin:0}
+.C .cols p+p{text-indent:1.2em}
+.C .hud{position:absolute;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:10px 18px;font-size:12.5px;color:var(--mute);opacity:0;transition:opacity .3s}
+.C .hud.t{top:0}.C .hud.b{bottom:0}
+.C:hover .hud,.C .hud.pin{opacity:1}
+.C .pop{position:fixed;z-index:40;width:380px;max-width:calc(100vw - 24px);background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 18px 50px rgba(0,0,0,.22);display:flex;flex-direction:column;max-height:min(70vh,560px)}
+.C .pop .hd{display:flex;justify-content:space-between;align-items:center;padding:10px 12px 6px;font-size:12.5px;color:var(--mute)}
+.C .pop .bd{padding:0 14px 12px;display:flex;flex-direction:column;min-height:0;overflow:auto}
+.C .pop .acts{display:flex;gap:4px;padding:6px}
+.C .sheet{position:absolute;top:0;right:0;bottom:0;width:min(520px,92vw);background:var(--panel);box-shadow:-20px 0 50px rgba(0,0,0,.2);transform:translateX(105%);transition:transform .25s;display:flex;flex-direction:column;z-index:30}
+.C .sheet.open{transform:none}
+.C .sheet .hd{display:flex;align-items:center;gap:8px;padding:10px 14px;border-bottom:1px solid var(--line)}
+.C .sheet .crumbs{flex:1;font-size:13px;color:var(--mute);display:flex;gap:6px;flex-wrap:wrap}
+.C .sheet .crumbs span{cursor:pointer;padding:2px 6px;border-radius:5px}
+.C .sheet .crumbs .on{background:var(--bg);color:var(--ink);font-weight:500}
+.C .sheet .bd{flex:1;display:flex;flex-direction:column;padding:6px 18px;background:var(--bg)}
+@media(max-width:800px){.C .cols{column-count:1}}
+
+/* ===== Variante D: Inline ===== */
+.D{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}
+.D .top{display:flex;align-items:center;gap:10px;padding:8px 16px;font-size:13px;color:var(--mute)}
+.D .top .bar{flex:1;height:3px;background:var(--line);border-radius:2px}
+.D .top .bar i{display:block;height:100%;background:var(--acc);border-radius:2px}
+.D .scroll{overflow:auto;padding:24px 24px 40vh}
+.D .thread{font-family:var(--ui);font-size:14px;line-height:1.5;margin:-.2em 0 1.4em;border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px 14px;text-indent:0}
+.D .thread .hd{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--mute);margin-bottom:6px}
+.D .thread .msgs{max-height:none;overflow:visible}
+.D .tray{border-top:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;height:var(--trayh,44px);transition:height .2s;min-height:0}
+.D .tray .hd{display:flex;align-items:center;gap:8px;padding:6px 14px;height:44px;flex:none;font-size:13px}
+.D .tray .hd .tabs{display:flex;gap:4px;flex:1;overflow:auto}
+.D .tray .hd .tabs button{white-space:nowrap;font-size:12.5px;border:1px solid var(--line);border-radius:14px;padding:3px 10px}
+.D .tray .hd .tabs .on{background:var(--bg);font-weight:600}
+.D .tray .bd{flex:1;display:flex;min-height:0;padding:0 14px 10px;gap:14px}
+.D .tray .ed{flex:1;display:flex;flex-direction:column;min-height:0;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:0 10px;max-width:900px;margin:0 auto;width:100%}
+
+/* ===== Prototyp-Umschalter (gehört nicht zum Design) ===== */
+#sw{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:100;display:flex;align-items:center;gap:4px;background:#111;color:#fff;border-radius:999px;padding:4px 6px;box-shadow:0 8px 30px rgba(0,0,0,.35);font:13px system-ui,sans-serif;max-width:calc(100vw - 16px)}
+#sw button{color:#fff;padding:6px 10px;border-radius:999px;min-width:36px;min-height:36px}
+#sw button:hover{background:#333}
+#sw .lab{padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#sw .lab small{color:#9a9a9a;margin-left:6px}
+#state{position:fixed;right:12px;bottom:64px;z-index:100;background:#111;color:#d6d6d6;font:11.5px/1.5 ui-monospace,Menlo,monospace;border-radius:10px;padding:10px 12px;white-space:pre;max-width:min(360px,calc(100vw - 24px));overflow:auto;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+#state[hidden]{display:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="state" hidden></div>
+<div id="sw" role="toolbar" aria-label="Prototyp-Varianten">
+  <button id="swPrev" title="Vorherige Variante (Umschalt+←)">‹</button>
+  <span class="lab" id="swLab"></span>
+  <button id="swNext" title="Nächste Variante (Umschalt+→)">›</button>
+  <button id="swState" title="Zustand anzeigen">{ }</button>
+</div>
+<script>
+{
+/* ---------- Beispieldaten (Kafka, Die Verwandlung, gemeinfrei; Text gekürzt) ---------- */
+const BOOK = {title:'Die Verwandlung', author:'Franz Kafka', chapters:[
+ {n:'I', paras:[
+  'Als Gregor Samsa eines Morgens aus unruhigen Träumen erwachte, fand er sich in seinem Bett zu einem ungeheueren Ungeziefer verwandelt. Er lag auf seinem panzerartig harten Rücken und sah, wenn er den Kopf ein wenig hob, seinen gewölbten, braunen, von bogenförmigen Versteifungen geteilten Bauch, auf dessen Höhe sich die Bettdecke, zum gänzlichen Niedergleiten bereit, kaum noch erhalten konnte. Seine vielen, im Vergleich zu seinem sonstigen Umfang kläglich dünnen Beine flimmerten ihm hilflos vor den Augen.',
+  '»Was ist mit mir geschehen?« dachte er. Es war kein Traum. Sein Zimmer, ein richtiges, nur etwas zu kleines Menschenzimmer, lag ruhig zwischen den vier wohlbekannten Wänden. Über dem Tisch, auf dem eine auseinandergepackte Musterkollektion von Tuchwaren ausgebreitet war – Samsa war Reisender –, hing das Bild, das er vor kurzem aus einer illustrierten Zeitschrift ausgeschnitten und in einem hübschen, vergoldeten Rahmen untergebracht hatte. Es stellte eine Dame dar, die, mit einem Pelzhut und einer Pelzboa versehen, aufrecht dasaß und einen schweren Pelzmuff, in dem ihr ganzer Unterarm verschwunden war, dem Beschauer entgegenhob.',
+  'Gregors Blick richtete sich dann zum Fenster, und das trübe Wetter – man hörte Regentropfen auf das Fensterblech aufschlagen – machte ihn ganz melancholisch. »Wie wäre es, wenn ich noch ein wenig weiterschliefe und alle Narrheiten vergäße«, dachte er, aber das war gänzlich undurchführbar, denn er war gewöhnt, auf der rechten Seite zu schlafen, konnte sich aber in seinem gegenwärtigen Zustand nicht in diese Lage bringen. Mit welcher Kraft er sich auch auf die rechte Seite warf, immer wieder schaukelte er in die Rückenlage zurück.',
+  'Er versuchte es wohl hundertmal, schloß die Augen, um die zappelnden Beine nicht sehen zu müssen, und ließ erst ab, als er in der Seite einen noch nie gefühlten, leichten, dumpfen Schmerz zu fühlen begann.',
+  '»Ach Gott«, dachte er, »was für einen anstrengenden Beruf habe ich gewählt! Tagaus, tagein auf der Reise. Die geschäftlichen Aufregungen sind viel größer, als im eigentlichen Geschäft zu Hause, und außerdem ist mir noch diese Plage des Reisens auferlegt, die Sorgen um die Zuganschlüsse, das unregelmäßige, schlechte Essen, ein immer wechselnder, nie andauernder, nie herzlich werdender menschlicher Verkehr. Der Teufel soll das alles holen!«',
+  'Er fühlte ein leichtes Jucken oben auf dem Bauch; schob sich auf dem Rücken langsam näher zum Bettpfosten, um den Kopf besser heben zu können; fand die juckende Stelle, die mit lauter kleinen weißen Pünktchen besetzt war, die er nicht zu beurteilen verstand; und wollte mit einem Bein die Stelle betasten, zog es aber gleich zurück, denn bei der Berührung umwehten ihn Kälteschauer.',
+  'Er glitt wieder in seine frühere Lage zurück. »Dies frühzeitige Aufstehen«, dachte er, »macht einen ganz blödsinnig. Der Mensch muß seinen Schlaf haben.«',
+  'Und er sah zur Weckuhr hinüber, die auf dem Kasten tickte. »Himmlischer Vater!« dachte er. Es war halb sieben Uhr, und die Zeiger gingen ruhig vorwärts, es war sogar halb vorüber, es näherte sich schon dreiviertel. Sollte der Wecker nicht geläutet haben?'
+ ]},
+ {n:'II', paras:['Erst in der Abenddämmerung erwachte Gregor aus seinem schweren ohnmachtähnlichen Schlaf. (Beispieltext gekürzt.)']},
+ {n:'III', paras:['Die schwere Verwundung Gregors, an der er über einen Monat litt, schien selbst den Vater daran erinnert zu haben, daß Gregor trotz seiner gegenwärtigen traurigen und ekelhaften Gestalt ein Familienmitglied war. (Beispieltext gekürzt.)']}
+]};
+const NOTES = [
+ {p:'Figuren/', dir:true},
+ {p:'Figuren/Gregor.md', t:'# Gregor Samsa\n\n- Reisender in Tuchwaren\n- denkt zuerst an den Beruf, nicht an den Körper\n- Frage: Warum keine Panik?\n'},
+ {p:'Figuren/Familie.md', t:'# Familie\n\n- Vater\n- Mutter\n- Grete (Schwester)\n'},
+ {p:'Kapitel I.md', t:'# Kapitel I\n\nDer Einstieg ist absurd nüchtern: kein Schock, sondern Ärger über den Beruf.\n\n> Was ist mit mir geschehen?\n\n- Das Bild der Dame im Pelz: Kontrast zu Gregors Zimmer\n'},
+ {p:'Fragen.md', t:'# Offene Fragen\n\n- Ist die Verwandlung wörtlich oder Metapher?\n'}
+];
+const VARIANTS = [
+ {k:'A', name:'Drei Zonen', q:'Empfehlung 7.2: Seiten, Panel rechts mit Tabs Notizen | KI-Chat'},
+ {k:'B', name:'Arbeitsplatz', q:'Scrollen; Notiz und KI-Chat gleichzeitig sichtbar (offene Fragen 1, 2)'},
+ {k:'C', name:'Fokus', q:'Vollbild, zwei Spalten; KI-Chat als Popover an der Auswahl; Notizen als Overlay'},
+ {k:'D', name:'Inline', q:'KI-Chat im Textfluss unter dem Absatz; Notizen als Schublade unten'}
+];
+
+/* ---------- Gemeinsamer Zustand (im Speicher) ---------- */
+const S = {
+ variant:'A', theme:'hell', fs:20, measure:'normal', chapter:0, page:0,
+ tocOpen:false, panelOpen:true, panelTab:'notizen', notesOpen:false, trayOpen:false,
+ note:'Kapitel I.md', notes:Object.fromEntries(NOTES.filter(n=>!n.dir).map(n=>[n.p,n.t])),
+ sel:null, // {text, para, x, y}
+ chat:null // {excerpt, para, mode, msgs:[{who,text}], phase:'idle'|'start'|'stream'}
+};
+const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const $ = (q,r=document)=>r.querySelector(q);
+const app = $('#app');
+const ch = () => BOOK.chapters[S.chapter];
+const pct = () => Math.round(((S.chapter + (S.variant==='A'? Math.min(S.page/3,.95) : .42)) / BOOK.chapters.length) * 100);
+
+function applyTheme(){
+ document.documentElement.dataset.rt = S.theme==='hell' ? '' : S.theme;
+ document.documentElement.style.setProperty('--fs', S.fs+'px');
+ document.documentElement.style.setProperty('--measure', {schmal:'28em',normal:'34em',breit:'42em'}[S.measure]);
+}
+
+/* Absätze mit optionaler Hervorhebung des Auszugs (vorübergehend, keine Markierung) */
+function parasHTML(extra){
+ return ch().paras.map((t,i)=>{
+  let h = esc(t);
+  if (S.chat && S.chat.chapter===S.chapter && S.chat.para===i){
+   const e = esc(S.chat.excerpt); h = h.replace(e, '<span class="excerpt-mark">'+e+'</span>');
+  }
+  return '<p data-i="'+i+'">'+h+'</p>' + (extra? extra(i):'');
+ }).join('');
+}
+
+/* ---------- KI-Stub ---------- */
+const FAKE = {
+ erklaeren: ex => 'Einfach gesagt: '+(ex.length<40?'„'+ex+'“ bedeutet hier, ':'')+'Gregor beschreibt seine Lage auffallend sachlich. Statt zu erschrecken, zählt er Einzelheiten auf, als würde er einen Gegenstand inspizieren. Diese Nüchternheit ist typisch für Kafka: Das Ungeheuerliche wird im Ton eines Berichts erzählt, und gerade dieser Kontrast erzeugt die Wirkung.',
+ frage: q => 'Zu deiner Frage („'+q+'“): Aus dem Auszug allein lässt sich sagen, dass Gregor vor allem an Pflicht und Alltag denkt. Mehr Kontext aus dem Buch sehe ich nicht, weil nur der markierte Auszug gesendet wurde.'
+};
+let streamTimer = null;
+function aiReply(text){
+ const c = S.chat; if(!c) return;
+ c.phase='start'; c.msgs.push({who:'ki', text:''}); render();
+ clearTimeout(streamTimer);
+ streamTimer = setTimeout(()=>{
+  c.phase='stream'; const words = text.split(' '); let i=0;
+  const tick=()=>{ if(S.chat!==c) return; const m=c.msgs[c.msgs.length-1]; m.text += (i?' ':'')+words[i++];
+   if(i>=words.length){ c.phase='idle'; } updateChat(); if(c.phase==='stream') streamTimer=setTimeout(tick,35); };
+  tick();
+ }, 1400);
+}
+function startChat(mode){
+ if(!S.sel) return;
+ clearTimeout(streamTimer);
+ S.chat = {excerpt:S.sel.text, para:S.sel.para, chapter:S.chapter, mode, msgs:[], phase:'idle', anchor:{x:S.sel.x,y:S.sel.y}};
+ S.sel = null; window.getSelection().removeAllRanges();
+ if(S.variant==='A'){ S.panelOpen=true; S.panelTab='chat'; }
+ if(mode==='erklaeren'){ S.chat.msgs.push({who:'du', text:'Erkläre diesen Auszug in einfachen Worten.'}); render(); aiReply(FAKE.erklaeren(S.chat.excerpt)); }
+ else { render(); setTimeout(()=>{ const i=$('.ask input'); i&&i.focus(); },30); }
+}
+function closeChat(){ clearTimeout(streamTimer); S.chat=null; render(); }
+function send(input){
+ const q = input.value.trim(); if(!q||!S.chat||S.chat.phase!=='idle') return;
+ S.chat.msgs.push({who:'du', text:q}); input.value=''; aiReply(FAKE.frage(q));
+}
+function chatHTML(opts={}){
+ const c = S.chat;
+ if(!c) return '<div class="empty">Kein KI-Chat offen.<br>Markiere eine Textstelle und wähle <b>Erklären</b> oder <b>Fragen</b>. Nur der markierte Auszug wird gesendet.</div>';
+ const msgs = c.msgs.map((m,i)=>{
+  const last = i===c.msgs.length-1;
+  if(m.who==='du') return '<div class="msg me"><b>Du</b>'+esc(m.text)+'</div>';
+  const body = (last&&c.phase==='start') ? '<span class="mute small"><span class="spin"></span>Claude Code startet …</span>' : esc(m.text)+(last&&c.phase==='stream'?' <span class="cursor"></span>':'');
+  return '<div class="msg"><b>Claude</b>'+body+'</div>';
+ }).join('');
+ return (opts.noExcerpt?'':'<div class="sent-label"><span>Gesendeter Auszug</span><button class="small" data-act="jump">↪ Stelle</button></div><div class="sent">„'+esc(c.excerpt)+'“</div><p class="privacy">Nur dieser Auszug geht an Claude Code, nichts sonst aus dem Buch.</p>')
+  + '<div class="msgs" id="msgs">'+msgs+'</div>'
+  + '<form class="ask" data-act="ask"><input placeholder="'+(c.msgs.length?'Folgefrage …':'Deine Frage zum Auszug …')+'" '+(c.phase!=='idle'?'disabled':'')+'><button class="btn pri">⏎</button></form>'
+  + (opts.noFoot?'':'<div class="chat-foot">Schließen beendet den KI-Chat endgültig.</div>');
+}
+function updateChat(){
+ // nur Chatbereich neu zeichnen, damit Eingaben/Scroll erhalten bleiben
+ const host = document.querySelector('[data-chathost]');
+ if(!host){ renderState(); return; }
+ const val = $('.ask input',host)?.value||'';
+ host.innerHTML = chatHTML(JSON.parse(host.dataset.chathost||'{}'));
+ const inp=$('.ask input',host); if(inp){ inp.value=val; if(S.chat.phase==='idle' && document.activeElement===document.body) inp.focus(); }
+ const m=$('#msgs',host); if(m) m.scrollTop=m.scrollHeight;
+ const sc=host.closest('.scroll'); if(sc && S.variant==='D'){ /* Inline: Thread wächst im Text */ }
+ renderState();
+}
+
+/* ---------- Notizen ---------- */
+function treeHTML(){
+ return '<div class="tree">'+NOTES.map(n=>{
+  const depth = n.p.split('/').length - (n.dir?2:1);
+  const name = n.dir ? '▾ '+n.p.slice(0,-1) : '· '+n.p.split('/').pop();
+  return '<div class="'+(n.dir?'dir':'')+(n.p===S.note?' on':'')+'" style="padding-left:'+(6+depth*14)+'px" '+(n.dir?'':'data-note="'+esc(n.p)+'"')+'>'+esc(name)+'</div>';
+ }).join('')+'<div class="mute" data-act="newnote">＋ Neue Notiz</div></div>';
+}
+function editorHTML(){ return '<textarea class="editor" data-act="edit" spellcheck="false">'+esc(S.notes[S.note]||'')+'</textarea><div class="saved">'+esc(S.note)+' · automatisch gespeichert (Prototyp: nur im Speicher)</div>'; }
+
+/* ---------- Variante A: Drei Zonen ---------- */
+function VariantA(){
+ const tocs = BOOK.chapters.map((c,i)=>'<div class="'+(i===S.chapter?'on':'')+'" data-ch="'+i+'">Kapitel '+c.n+'</div>').join('');
+ const panel = S.panelTab==='notizen'
+  ? '<h4>Notizordner · '+esc(BOOK.title)+'</h4>'+treeHTML()+'<div style="border-top:1px solid var(--line);margin:6px 0"></div>'+editorHTML()
+  : '<div data-chathost="{}" style="display:flex;flex-direction:column;min-height:0;flex:1">'+chatHTML()+'</div>';
+ return '<div class="A">'
+  +'<div class="top '+(S.panelOpen||S.tocOpen||S.aaOpen?'':'hide')+'"><button data-act="lib">‹ Bibliothek</button><button data-act="toc" title="Inhalt ( [ )">☰ Inhalt</button>'
+  +'<span class="t">'+esc(BOOK.title)+' · Kapitel '+ch().n+'</span><button>Suche</button><button data-act="aa">Aa</button><button data-act="panel" title="Panel ( ] )">▤ Panel</button></div>'
+  +(S.aaOpen?aaHTML():'')
+  +'<div class="mid"><aside class="drawer '+(S.tocOpen?'open':'')+'"><div class="in"><h4>Inhalt</h4><div class="toc">'+tocs+'</div></div></aside>'
+  +'<main class="page"><div class="pager" id="pager"><article class="book" id="pg"><h2>'+ch().n+'</h2>'+parasHTML()+'</article></div>'
+  +'<button class="edge l" data-act="prev" aria-label="Zurückblättern">‹</button><button class="edge r" data-act="next" aria-label="Weiterblättern">›</button></main>'
+  +'<aside class="panel '+(S.panelOpen?'':'closed')+'"><div class="tabs"><button class="'+(S.panelTab==='notizen'?'on':'')+'" data-tab="notizen">Notizen</button>'
+  +'<button class="'+(S.panelTab==='chat'?'on':'')+'" data-tab="chat">KI-Chat'+(S.chat?' <span data-act="closechat" title="Chat beenden">×</span>':'')+'</button></div>'
+  +'<div class="pbody">'+panel+'</div></aside></div>'
+  +'<div class="foot"><span>'+(S.jumped?'<button class="small" data-act="back">‹ Zurück</button> ':'')+'Kap. '+ch().n+' · '+pct()+' % · noch ca. '+Math.max(1,12-S.page*4)+' Min. im Kapitel</span><span>Seite '+(S.page+1)+'</span></div></div>';
+}
+function aaHTML(){
+ const seg=(key,opts)=>'<div class="seg">'+opts.map(o=>'<button class="'+(S[key]===o?'on':'')+'" data-set="'+key+'" data-v="'+o+'">'+o+'</button>').join('')+'</div>';
+ return '<div class="aa"><div class="row"><span>Theme</span>'+seg('theme',['hell','sepia','dunkel'])+'</div>'
+  +'<div class="row"><span>Größe</span><span><button class="btn" data-act="fs-">A−</button> '+S.fs+' px <button class="btn" data-act="fs+">A+</button></span></div>'
+  +'<div class="row"><span>Zeilenlänge</span>'+seg('measure',['schmal','normal','breit'])+'</div>'
+  +'<div class="mute small" style="margin-top:8px">Erweitert (Zeilenhöhe, Schrift, Scrollen …) ist im Prototyp ausgelassen.</div></div>';
+}
+function afterA(){
+ // Blättern über CSS-Spalten: eine Seite = Breite des Pagers
+ const pg=$('#pg'), pager=$('#pager'); if(!pg) return;
+ const w = pager.clientWidth, h = pager.clientHeight;
+ Object.assign(pg.style,{height:h+'px',columnWidth:w+'px',columnGap:'0px',maxWidth:'none',width:w+'px',transform:'translateX('+(-S.page*w)+'px)'});
+ S.pages = Math.max(1, Math.ceil(pg.scrollWidth / w));
+ if(S.page>=S.pages){ S.page=S.pages-1; pg.style.transform='translateX('+(-S.page*w)+'px)'; }
+}
+function pageA(d){
+ const n=S.page+d;
+ if(n<0){ if(S.chapter>0){S.chapter--; S.page=99;} }
+ else if(n>=(S.pages||1)){ if(S.chapter<BOOK.chapters.length-1){S.chapter++; S.page=0;} }
+ else S.page=n;
+ render();
+}
+
+/* ---------- Variante B: Arbeitsplatz ---------- */
+function VariantB(){
+ const tocs = BOOK.chapters.map((c,i)=>'<div class="'+(i===S.chapter?'on':'')+'" data-ch="'+i+'">Kapitel '+c.n+'</div>').join('');
+ const all = BOOK.chapters.map((c,ci)=>{ const keep=S.chapter; S.chapter=ci; const h='<section data-sec="'+ci+'"><h2>'+c.n+'</h2>'+parasHTML()+'</section>'; S.chapter=keep; return h; }).join('<div style="height:3em"></div>');
+ return '<div class="B '+(S.chat?'':'nochat')+'">'
+  +'<nav class="rail"><button class="small" data-act="lib">‹ Bibliothek</button><div class="bt" style="margin-top:12px">'+esc(BOOK.title)+'</div><div class="au">'+esc(BOOK.author)+'</div>'
+  +'<div class="toc">'+tocs+'</div><div class="prog"><i style="width:'+pct()+'%"></i></div><div class="mute small" style="margin:0 6px">'+pct()+' % · Kapitel '+ch().n+'</div>'
+  +'<div style="margin-top:18px;display:flex;gap:4px;flex-wrap:wrap">'+['hell','sepia','dunkel'].map(t=>'<button class="btn small" data-set="theme" data-v="'+t+'">'+t+'</button>').join('')+'</div></nav>'
+  +'<main class="scroll" id="bscroll"><article class="book">'+all+'</article></main>'
+  +'<div class="gut" id="gut" title="Breite ziehen"></div>'
+  +'<section class="work"><div class="notes">'+treeHTML()+'<div class="ed"><div class="sec"><span>Notiz</span><span class="mute">Markdown</span></div>'+editorHTML()+'</div></div>'
+  +'<div class="hsplit"><span>'+(S.chat?'KI-Chat zum Auszug':'KI-Chat')+'</span>'+(S.chat?'<button class="small" data-act="closechat">Chat beenden ×</button>':'<span>Markiere Text → Erklären / Fragen</span>')+'</div>'
+  +'<div class="chat" data-chathost="{}">'+chatHTML()+'</div></section></div>';
+}
+function afterB(){
+ const sc=$('#bscroll'); if(!sc) return;
+ sc.scrollTop = S.bScroll||0;
+ sc.addEventListener('scroll',()=>{ S.bScroll=sc.scrollTop; const secs=[...sc.querySelectorAll('section')]; let cur=0; secs.forEach((s,i)=>{ if(s.offsetTop-80<=sc.scrollTop) cur=i; }); if(cur!==S.chapter){ S.chapter=cur; $('.B .rail .toc').innerHTML=BOOK.chapters.map((c,i)=>'<div class="'+(i===S.chapter?'on':'')+'" data-ch="'+i+'">Kapitel '+c.n+'</div>').join(''); renderState(); } },{passive:true});
+ const gut=$('#gut'); gut.onpointerdown=e=>{ gut.setPointerCapture(e.pointerId); const B=$('.B'); gut.onpointermove=ev=>{ const r=B.getBoundingClientRect(); const w=Math.min(Math.max(r.right-ev.clientX,300),r.width-420); B.style.setProperty('--split',w+'px'); }; gut.onpointerup=()=>{gut.onpointermove=null}; };
+}
+
+/* ---------- Variante C: Fokus ---------- */
+function VariantC(){
+ let pop='';
+ if(S.chat){
+  const a=S.chat.anchor, x=Math.min(Math.max(a.x-190,12),innerWidth-392), below=a.y<innerHeight*.55;
+  pop='<div class="pop" style="left:'+x+'px;'+(below?'top:'+(a.y+18)+'px;max-height:'+(innerHeight-a.y-40)+'px':'bottom:'+(innerHeight-a.y+18)+'px;max-height:'+(a.y-40)+'px')+'"><div class="hd"><span>KI-Chat · '+(S.chat.mode==='erklaeren'?'Erklären':'Fragen')+'</span><button data-act="closechat" title="Chat beenden">×</button></div><div class="bd" data-chathost="{}">'+chatHTML()+'</div></div>';
+ }
+ const crumbs = NOTES.filter(n=>!n.dir).map(n=>'<span class="'+(n.p===S.note?'on':'')+'" data-note="'+esc(n.p)+'">'+esc(n.p)+'</span>').join('');
+ return '<div class="C"><div class="hud t pin'+(S.notesOpen?'':'')+'"><button data-act="lib">‹ Bibliothek</button><span>'+esc(BOOK.title)+' — Kapitel '+ch().n+'</span>'
+  +'<span>'+['hell','sepia','dunkel'].map(t=>'<button class="small" data-set="theme" data-v="'+t+'">'+t+'</button>').join('')+'<button data-act="notes" title="Notizen ( ] )">✎ Notizen</button></span></div>'
+  +'<div class="spread"><div class="cols" id="cols"><h2>'+ch().n+'</h2>'+parasHTML()+'</div></div>'
+  +'<div class="hud b"><button data-act="prevch">‹ Kapitel</button><span>Kap. '+ch().n+' · '+pct()+' %</span><button data-act="nextch">Kapitel ›</button></div>'
+  +pop
+  +'<aside class="sheet '+(S.notesOpen?'open':'')+'"><div class="hd"><div class="crumbs">'+crumbs+'</div><button data-act="notes">×</button></div><div class="bd">'+editorHTML()+'</div></aside></div>';
+}
+
+/* ---------- Variante D: Inline ---------- */
+function VariantD(){
+ const all = BOOK.chapters.map((c,ci)=>{ const keep=S.chapter; S.chapter=ci;
+  const h='<section data-sec="'+ci+'"><h2>'+c.n+'</h2>'+parasHTML(i=> (S.chat&&S.chat.chapter===ci&&S.chat.para===i) ? '<div class="thread"><div class="hd"><span>KI-Chat zu diesem Auszug · nur der hervorgehobene Text wurde gesendet</span><button class="small" data-act="closechat">Schließen ×</button></div><div data-chathost=\'{"noExcerpt":true}\'>'+chatHTML({noExcerpt:true})+'</div></div>' : '')+'</section>';
+  S.chapter=keep; return h; }).join('<div style="height:3em"></div>');
+ const tabs = NOTES.filter(n=>!n.dir).map(n=>'<button class="'+(n.p===S.note?'on':'')+'" data-note="'+esc(n.p)+'">'+esc(n.p.split('/').pop())+'</button>').join('');
+ return '<div class="D" style="--trayh:'+(S.trayOpen?'46vh':'44px')+'">'
+  +'<div class="top"><button data-act="lib">‹</button><span>'+esc(BOOK.title)+' · Kap. '+ch().n+'</span><div class="bar"><i style="width:'+pct()+'%"></i></div><span>'+pct()+' %</span>'
+  +['hell','sepia','dunkel'].map(t=>'<button class="small" data-set="theme" data-v="'+t+'">'+t[0].toUpperCase()+'</button>').join('')+'</div>'
+  +'<main class="scroll" id="dscroll"><article class="book">'+all+'</article></main>'
+  +'<section class="tray"><div class="hd"><button data-act="tray" title="Notizen ( ] )">'+(S.trayOpen?'▾':'▴')+' Notizen</button><div class="tabs">'+tabs+'</div></div>'
+  +(S.trayOpen?'<div class="bd"><div class="ed">'+editorHTML()+'</div></div>':'')+'</section></div>';
+}
+function afterD(){ const sc=$('#dscroll'); if(!sc) return; sc.scrollTop=S.dScroll||0; sc.addEventListener('scroll',()=>{S.dScroll=sc.scrollTop},{passive:true}); }
+
+/* ---------- Rendern ---------- */
+const VIEWS = {A:[VariantA,afterA],B:[VariantB,afterB],C:[VariantC,null],D:[VariantD,afterD]};
+function render(){
+ applyTheme();
+ const [view,after] = VIEWS[S.variant];
+ app.innerHTML = view();
+ after && after();
+ const m=$('#msgs'); if(m) m.scrollTop=m.scrollHeight;
+ renderSwitcher(); renderState();
+}
+function renderSwitcher(){ const v=VARIANTS.find(v=>v.k===S.variant); $('#swLab').textContent=v.k+' · '+v.name; $('#sw').title=v.q+' (Umschalt+←/→ wechselt)'; }
+function renderState(){
+ const st=$('#state'); if(st.hidden) return;
+ const c=S.chat;
+ st.textContent = JSON.stringify({variant:S.variant, theme:S.theme, fontSize:S.fs, measure:S.measure, chapter:ch().n, page:S.variant==='A'?S.page+1+'/'+(S.pages||'?'):'–',
+  panel:S.variant==='A'?(S.panelOpen?S.panelTab:'zu'):undefined, notizOffen:S.note, auswahl:S.sel?S.sel.text.slice(0,40)+'…':null,
+  kiChat:c?{modus:c.mode, auszug:c.excerpt.slice(0,40)+'…', nachrichten:c.msgs.length, phase:c.phase}:null}, null, 2);
+}
+function setVariant(k){
+ S.variant=k; S.sel=null; removeAdder();
+ const u=new URL(location.href); u.searchParams.set('variant',k); u.hash=k;
+ try{ history.replaceState(null,'',u); }catch(e){ location.hash=k; }
+ render();
+}
+function cycle(d){ const i=VARIANTS.findIndex(v=>v.k===S.variant); setVariant(VARIANTS[(i+d+VARIANTS.length)%VARIANTS.length].k); }
+
+/* ---------- Auswahl → Popover ---------- */
+let adder=null;
+function removeAdder(){ adder&&adder.remove(); adder=null; }
+function showAdder(){
+ removeAdder(); if(!S.sel) return;
+ adder=document.createElement('div'); adder.className='adder';
+ adder.innerHTML='<button data-a="copy">Kopieren</button><button data-a="erklaeren">Erklären<span class="kbd">E</span></button><button data-a="frage">Fragen<span class="kbd">F</span></button>';
+ document.body.appendChild(adder);
+ const w=adder.offsetWidth; adder.style.left=Math.min(Math.max(S.sel.x-w/2,8),innerWidth-w-8)+'px'; adder.style.top=Math.max(S.sel.top-48,8)+'px';
+ adder.onmousedown=e=>e.preventDefault();
+ adder.onclick=e=>{ const a=e.target.closest('button')?.dataset.a; if(!a) return;
+  if(a==='copy'){ navigator.clipboard?.writeText(S.sel.text).catch(()=>{}); S.sel=null; removeAdder(); window.getSelection().removeAllRanges(); renderState(); return; }
+  removeAdder(); startChat(a); };
+}
+document.addEventListener('mouseup',e=>{
+ if(e.target instanceof Element && e.target.closest('.adder,#sw,#state,.pop,.panel,.work,.sheet,.thread,.tray,.aa')) return;
+ setTimeout(()=>{
+  const s=window.getSelection(); const t=s.toString().trim();
+  const p = s.anchorNode && (s.anchorNode.nodeType===1?s.anchorNode:s.anchorNode.parentElement)?.closest('p[data-i]');
+  if(!t || !p){ S.sel=null; removeAdder(); renderState(); return; }
+  const r=s.getRangeAt(0).getBoundingClientRect();
+  const sec=p.closest('section[data-sec]'); if(sec) S.chapter=+sec.dataset.sec;
+  S.sel={text:t.replace(/\s+/g,' '), para:+p.dataset.i, x:r.left+r.width/2, y:r.bottom, top:r.top};
+  showAdder(); renderState();
+ },0);
+});
+
+/* ---------- Klicks ---------- */
+app.addEventListener('click',e=>{
+ const b=e.target.closest('[data-act],[data-ch],[data-tab],[data-note],[data-set]'); if(!b) return;
+ if(b.dataset.ch!=null){ const prev={chapter:S.chapter,page:S.page}; S.chapter=+b.dataset.ch; S.page=0; S.jumped=prev;
+  if(S.variant==='B'){ const sec=$('#bscroll section[data-sec="'+S.chapter+'"]'); sec&&sec.scrollIntoView(); return; }
+  render(); return; }
+ if(b.dataset.tab){ S.panelTab=b.dataset.tab; if(e.target.dataset.act==='closechat'){ closeChat(); return; } render(); return; }
+ if(b.dataset.note){ S.note=b.dataset.note; render(); return; }
+ if(b.dataset.set){ S[b.dataset.set]=b.dataset.v; render(); return; }
+ const a=b.dataset.act;
+ if(a==='toc'){ S.tocOpen=!S.tocOpen; render(); }
+ else if(a==='panel'){ S.panelOpen=!S.panelOpen; render(); }
+ else if(a==='aa'){ S.aaOpen=!S.aaOpen; render(); }
+ else if(a==='fs-'||a==='fs+'){ S.fs=Math.min(32,Math.max(14,S.fs+(a==='fs+'?2:-2))); render(); }
+ else if(a==='next') pageA(1); else if(a==='prev') pageA(-1);
+ else if(a==='prevch'){ if(S.chapter>0){S.chapter--; render();} } else if(a==='nextch'){ if(S.chapter<BOOK.chapters.length-1){S.chapter++; render();} }
+ else if(a==='back'&&S.jumped){ S.chapter=S.jumped.chapter; S.page=S.jumped.page; S.jumped=null; render(); }
+ else if(a==='closechat') closeChat();
+ else if(a==='notes'){ S.notesOpen=!S.notesOpen; render(); }
+ else if(a==='tray'){ S.trayOpen=!S.trayOpen; render(); }
+ else if(a==='newnote'){ let i=1; while(S.notes['Notiz '+i+'.md']!=null) i++; const p='Notiz '+i+'.md'; S.notes[p]='# '+p.slice(0,-3)+'\n\n'; NOTES.push({p,t:''}); S.note=p; render(); }
+ else if(a==='jump'&&S.chat){ S.jumped={chapter:S.chapter,page:S.page}; S.chapter=S.chat.chapter; S.page=0; render(); const m=$('.excerpt-mark'); m&&m.scrollIntoView({block:'center'}); }
+ else if(a==='lib'){ /* Bibliothek ist nicht Teil dieses Prototyps */ }
+});
+app.addEventListener('input',e=>{ if(e.target.dataset.act==='edit'){ S.notes[S.note]=e.target.value; } });
+app.addEventListener('submit',e=>{ e.preventDefault(); const i=$('input',e.target); i&&send(i); });
+
+/* ---------- Tastatur ---------- */
+document.addEventListener('keydown',e=>{
+ const typing = e.target instanceof Element && e.target.closest('input,textarea,[contenteditable]');
+ if(e.shiftKey && (e.key==='ArrowLeft'||e.key==='ArrowRight') && !typing){ e.preventDefault(); cycle(e.key==='ArrowLeft'?-1:1); return; }
+ if(typing) { if(e.key==='Escape') e.target.blur(); return; }
+ if(S.sel && (e.key==='e'||e.key==='E')){ e.preventDefault(); removeAdder(); startChat('erklaeren'); return; }
+ if(S.sel && (e.key==='f'||e.key==='F')){ e.preventDefault(); removeAdder(); startChat('frage'); return; }
+ if(e.key==='[' ){ if(S.variant==='A'){S.tocOpen=!S.tocOpen; render();} }
+ if(e.key===']' ){ if(S.variant==='A'){S.panelOpen=!S.panelOpen;} if(S.variant==='C'){S.notesOpen=!S.notesOpen;} if(S.variant==='D'){S.trayOpen=!S.trayOpen;} render(); }
+ if(e.key==='Escape'){ if(S.aaOpen){S.aaOpen=false; render();} else if(S.sel){S.sel=null; removeAdder(); window.getSelection().removeAllRanges(); renderState();} }
+ if(S.variant==='A' && (e.key==='ArrowRight'||e.key==='PageDown'||e.key===' ')){ e.preventDefault(); pageA(1); }
+ if(S.variant==='A' && (e.key==='ArrowLeft'||e.key==='PageUp')){ e.preventDefault(); pageA(-1); }
+ if(S.variant==='C' && (e.key==='ArrowRight'||e.key==='ArrowLeft')){ e.preventDefault(); const d=e.key==='ArrowRight'?1:-1; const n=S.chapter+d; if(n>=0&&n<BOOK.chapters.length){S.chapter=n; render();} }
+});
+
+/* ---------- Umschalter ---------- */
+$('#swPrev').onclick=()=>cycle(-1);
+$('#swNext').onclick=()=>cycle(1);
+$('#swState').onclick=()=>{ const st=$('#state'); st.hidden=!st.hidden; renderState(); };
+addEventListener('hashchange',()=>{ const k=location.hash.slice(1).toUpperCase(); if(VIEWS[k]&&k!==S.variant){ S.variant=k; render(); } });
+let rz; addEventListener('resize',()=>{ clearTimeout(rz); rz=setTimeout(()=>{ if(S.variant==='A'||S.variant==='C') render(); },120); });
+
+const start = (new URLSearchParams(location.search).get('variant') || location.hash.slice(1) || 'A').toUpperCase();
+S.variant = VIEWS[start] ? start : 'A';
+render();
+document.fonts && document.fonts.ready.then(()=>{ if(S.variant==='A') render(); });
+}
+</script>
+</body>
+</html>
