@@ -1,0 +1,23 @@
+## #9 Grundgerüst und erster Start (2026-12-06) — done
+
+Built:
+- electron-vite 6 + React 19 + TS 6.0 (strict). ADR 0010. `npm start` = electron-vite preview (build + run), `npm run dev` = HMR.
+- Library module `src/main/library/library.ts`: createLibrary({ appDataPath, moveToTrash, now }) -> openSavedLibrary / openExistingLibrary / createNewLibrary. Helpers library-folder.ts (layout, isLibraryFolder), machine-settings.ts (appData/settings.json, atomic write).
+- Typed IPC: src/shared/api.ts = AlexandriaApi + alexandriaApiMethods (compile-time completeness check) + apiChannel(). main/ipc.ts serveApi() registers one ipcMain.handle per method; preload builds window.alexandria from the same list. To add an op: add to AlexandriaApi + alexandriaApiMethods, implement in main/app-api.ts.
+- main/app-api.ts glues library + system folder dialog (main/dialogs.ts). German app menu (main/menu.ts; Edit menu needed for Cmd+C on mac). Window: contextIsolation, no nodeIntegration, sandbox, navigation + window.open blocked.
+- Renderer: App.tsx screen state (starting/welcome/libraryNotFound/library), screens/*. Tokens from prototype, Inter bundled via @fontsource-variable/inter (Literata still to come with reading view).
+- Tests: src/main/library/library.test.ts (13, real temp dirs, "machine" = module on own appData). e2e/first-start.spec.ts (first start new library + restart; unreachable + retry). E2E: env ALEXANDRIA_APP_DATA_DIR sets userData; dialog.showOpenDialog replaced via app.evaluate.
+- Checks: typecheck, lint (eslint strictTypeChecked + prettier), test, test:e2e, check (all), check:commit (hook). Husky pre-commit runs check:commit. Commands in CLAUDE.md.
+
+Decisions:
+- A folder is a library iff it contains `.alexandria/`. openExistingLibrary on other folder -> notALibrary (UI: "In diesem Ordner liegt keine Alexandria-Bibliothek: <Pfad>"), nothing created, not remembered. Saved library missing/empty -> unreachable (covers OneDrive not ready).
+- createNewLibrary in a non-empty folder keeps content (mkdir recursive).
+- TypeScript pinned to 6.0.x: typescript-eslint 8.74 supports only <6.1 (TS 7 is latest).
+- Electron 45 downloads its binary lazily -> postinstall `install-electron` so npm start works offline.
+- Prettier ignores *.md/docs/prototypes (hand-written German docs stay untouched).
+- appData = Electron userData directly (settings.json; later books/).
+
+Notes for next iterations:
+- WSL needs `sudo apt install libnss3 libasound2t64` for Electron (not installed on this machine; this iteration used debs extracted to a scratch dir via LD_LIBRARY_PATH). User must install them before the next run, else test:e2e fails.
+- Library module is stateless so far; book ops will need the opened library path (keep it in the module after open/create).
+- moveToTrash and now are passed but unused yet.

@@ -1,0 +1,28 @@
+import { mkdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+
+// Layout of a library on disk. These names are fixed by the app and never change,
+// because other machines that sync the same library rely on them.
+const notesFolder = 'notes';
+const archiveFolder = 'archive';
+const appFolder = '.alexandria';
+const bookDataFolder = join(appFolder, 'books');
+
+/**
+ * A folder is a library if it holds the app folder. A folder without it is never treated
+ * as a library, so Alexandria never mistakes an empty or half-synced folder for one.
+ */
+export async function isLibraryFolder(libraryPath: string): Promise<boolean> {
+  try {
+    return (await stat(join(libraryPath, appFolder))).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+/** Creates the folders of a library. Whatever is already in the folder stays. */
+export async function createLibraryFolders(libraryPath: string): Promise<void> {
+  for (const folder of [notesFolder, archiveFolder, bookDataFolder]) {
+    await mkdir(join(libraryPath, folder), { recursive: true });
+  }
+}

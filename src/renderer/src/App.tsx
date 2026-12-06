@@ -1,0 +1,92 @@
+import { useEffect, useState } from 'react';
+import { LibraryNotFoundScreen } from './screens/LibraryNotFoundScreen';
+import { LibraryView } from './screens/LibraryView';
+import { WelcomeScreen } from './screens/WelcomeScreen';
+
+type Screen =
+  | { kind: 'starting' }
+  | { kind: 'welcome' }
+  | { kind: 'libraryNotFound'; libraryPath: string }
+  | { kind: 'library'; libraryPath: string };
+
+/** Opens the library this machine remembers and picks the screen to show for the result. */
+async function openSavedLibrary(): Promise<Screen> {
+  const result = await window.alexandria.openSavedLibrary();
+  switch (result.status) {
+    case 'opened':
+      return { kind: 'library', libraryPath: result.libraryPath };
+    case 'none':
+      return { kind: 'welcome' };
+    case 'unreachable':
+      return { kind: 'libraryNotFound', libraryPath: result.libraryPath };
+  }
+}
+
+export function App() {
+  const [screen, setScreen] = useState<Screen>({ kind: 'starting' });
+  const [failure, setFailure] = useState<string>();
+
+  function showFailure(error: unknown) {
+    setFailure(error instanceof Error ? error.message : String(error));
+  }
+
+  useEffect(() => {
+    let current = true;
+    openSavedLibrary().then(
+      (next) => {
+        if (current) setScreen(next);
+      },
+      (error: unknown) => {
+        if (current) showFailure(error);
+      },
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  function retryOpeningSavedLibrary() {
+    setFailure(undefined);
+    openSavedLibrary().then(setScreen, showFailure);
+  }
+
+  function renderScreen() {
+    switch (screen.kind) {
+      case 'starting':
+        return null;
+      case 'welcome':
+        return (
+          <WelcomeScreen
+            onOpened={(libraryPath) => {
+              setFailure(undefined);
+              setScreen({ kind: 'library', libraryPath });
+            }}
+            onFailure={showFailure}
+          />
+        );
+      case 'libraryNotFound':
+        return (
+          <LibraryNotFoundScreen
+            libraryPath={screen.libraryPath}
+            onRetry={retryOpeningSavedLibrary}
+            onChooseOther={() => {
+              setScreen({ kind: 'welcome' });
+            }}
+          />
+        );
+      case 'library':
+        return <LibraryView libraryPath={screen.libraryPath} />;
+    }
+  }
+
+  return (
+    <>
+      {failure !== undefined && (
+        <p className="failure" role="alert">
+          Etwas ist schiefgegangen: {failure}
+        </p>
+      )}
+      {renderScreen()}
+    </>
+  );
+}

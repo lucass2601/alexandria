@@ -12,7 +12,15 @@ Alexandria ist kein Prototyp, sondern eine App, die über Jahre benutzt und gepf
 
 Vor jedem Commit müssen alle diese Checks grün sein:
 
-- Noch keine. Ticket #9 legt sie an und trägt die Befehle hier ein (Typprüfung, Linter, Unit-Tests, Oberflächen-Tests, Pre-commit-Hook).
+- `npm run typecheck`: Typprüfung (`tsc --noEmit`, `strict`)
+- `npm run lint`: ESLint und Prettier (`npm run format` formatiert)
+- `npm test`: Unit-Tests (Vitest, Seam 1: Bibliotheks-Modul gegen echte temporäre Ordner)
+- `npm run test:e2e`: Oberflächen-Tests (baut die App, dann Playwright mit Electron, Seam 2)
+- `npm run check`: alles nacheinander. Vor jedem Commit ausführen.
+
+Der Pre-commit-Hook (Husky, richtet sich bei `npm install` ein) führt `npm run check:commit` aus (Typprüfung, Linter, Unit-Tests) und blockiert den Commit, wenn etwas fehlschlägt. Die Oberflächen-Tests laufen nicht im Hook, weil sie Fenster öffnen; vor dem Commit gehören sie trotzdem dazu (`npm run check`).
+
+Unter Linux (WSL mit WSLg) braucht Electron zusätzlich Systembibliotheken: `sudo apt install libnss3 libasound2t64`.
 
 ## Agent skills
 

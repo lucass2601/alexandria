@@ -26,6 +26,11 @@ Die zuletzt gelesene Stelle in einem **Buch**.
 _Code_: `readingProgress`
 _Avoid_: Lesezeichen, Position
 
+**App-Datenordner**:
+Der Ordner des Systems, in dem Alexandria ablegt, was nur diesen Rechner betrifft und nie synchronisiert wird: welche **Bibliothek** geöffnet ist und die lokalen Kopien der **Bücher**.
+_Code_: `appData`
+_Avoid_: Profil, Cache, Einstellungsordner
+
 **Archiv**:
 Der Teil der **Bibliothek**, in dem **Notizordner** und **Lesefortschritt** entfernter **Bücher** aufbewahrt werden, bis das **Buch** wieder hinzugefügt oder endgültig gelöscht wird.
 _Code_: `archive`
