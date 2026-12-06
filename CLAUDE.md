@@ -1,5 +1,19 @@
 # alexandria
 
+## Arbeitsablauf
+
+Das Projekt folgt einem festen Ablauf in sieben Phasen (Idee → Recherche → Prototyp → PRD → Kanban-Board → Umsetzung → QA). Vor jeder Arbeit lesen: `docs/agents/workflow.md`. Eine neue Phase beginnt nur auf ausdrückliche Freigabe des Nutzers.
+
+## Codequalität
+
+Alexandria ist kein Prototyp, sondern eine App, die über Jahre benutzt und gepflegt wird. Wartbarkeit geht vor Tempo. Jede Abkürzung wird zur Last für den nächsten Durchlauf, und die Muster, die jetzt entstehen, werden kopiert. Hinterlasse den Code besser, als du ihn vorgefunden hast. Ausnahme: `prototypes/` ist Wegwerf-Code und kein Vorbild für Code.
+
+## Feedback-Schleifen
+
+Vor jedem Commit müssen alle diese Checks grün sein:
+
+- Noch keine. Ticket #9 legt sie an und trägt die Befehle hier ein (Typprüfung, Linter, Unit-Tests, Oberflächen-Tests, Pre-commit-Hook).
+
 ## Agent skills
 
 ### Issue tracker
