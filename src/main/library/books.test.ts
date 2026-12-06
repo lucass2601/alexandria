@@ -51,6 +51,7 @@ describe('add book', () => {
       bookId: 'urn:isbn:9783596294312',
       title: 'Der Zauberberg',
       author: 'Thomas Mann',
+      readingProgressPercent: 0,
       availableOnThisMachine: true,
     };
     expect(result).toEqual({ status: 'added', book });
@@ -256,6 +257,7 @@ describe('second machine', () => {
         bookId: 'urn:isbn:9783596294312',
         title: 'Der Zauberberg',
         author: 'Thomas Mann',
+        readingProgressPercent: 0,
         availableOnThisMachine: false,
       },
     ]);

@@ -3,6 +3,7 @@
 // machines working on different books never touch the same file while syncing.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { ReadingProgress } from '../../shared/api';
 import { storageNameOf } from './book-id';
 import { isFileNotFound, writeFileAtomically } from './files';
 import { bookDataFolderOf } from './library-folder';
@@ -16,6 +17,13 @@ export interface BookData {
   fingerprints: string[];
   /** When the book was last opened for reading, on any machine (ISO 8601). */
   lastOpenedAt?: string;
+  /** The place last read, on any machine. */
+  readingProgress?: StoredReadingProgress;
+}
+
+export interface StoredReadingProgress extends ReadingProgress {
+  /** When the reader was at that place (ISO 8601). */
+  savedAt: string;
 }
 
 const extension = '.json';
@@ -81,7 +89,7 @@ async function readJsonObject(path: string): Promise<Record<string, unknown> | u
 }
 
 function parseBookData(stored: Record<string, unknown>): BookData | undefined {
-  const { bookId, title, author, fingerprints, lastOpenedAt } = stored;
+  const { bookId, title, author, fingerprints, lastOpenedAt, readingProgress } = stored;
   if (typeof bookId !== 'string' || typeof title !== 'string' || typeof author !== 'string') {
     return undefined;
   }
@@ -93,5 +101,15 @@ function parseBookData(stored: Record<string, unknown>): BookData | undefined {
       ? fingerprints.filter((fingerprint) => typeof fingerprint === 'string')
       : [],
     ...(typeof lastOpenedAt === 'string' && { lastOpenedAt }),
+    ...parseReadingProgress(readingProgress),
   };
+}
+
+/** The reading progress as a field of the book data; none if it is missing or unreadable. */
+function parseReadingProgress(stored: unknown): { readingProgress?: StoredReadingProgress } {
+  if (typeof stored !== 'object' || stored === null) return {};
+  const { cfi, percent, savedAt } = stored as Record<string, unknown>;
+  if (typeof cfi !== 'string' || typeof savedAt !== 'string') return {};
+  if (typeof percent !== 'number' || !Number.isFinite(percent)) return {};
+  return { readingProgress: { cfi, percent: Math.min(100, Math.max(0, percent)), savedAt } };
 }

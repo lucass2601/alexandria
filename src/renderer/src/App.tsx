@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { BookSummary } from '../../shared/api';
+import type { BookSummary, OpenedBook } from '../../shared/api';
 import { LibraryNotFoundScreen } from './screens/LibraryNotFoundScreen';
 import { LibraryView } from './screens/LibraryView';
 import { ReadingView } from './screens/ReadingView';
@@ -10,7 +10,7 @@ type Screen =
   | { kind: 'welcome' }
   | { kind: 'libraryNotFound'; libraryPath: string }
   | { kind: 'library'; libraryPath: string }
-  | { kind: 'reading'; libraryPath: string; book: BookSummary; content: Uint8Array };
+  | { kind: 'reading'; libraryPath: string; book: BookSummary; opened: OpenedBook };
 
 /** Opens the library this machine remembers and picks the screen to show for the result. */
 async function openSavedLibrary(): Promise<Screen> {
@@ -82,9 +82,9 @@ export function App() {
         return (
           <LibraryView
             libraryPath={screen.libraryPath}
-            onBookOpened={(book, content) => {
+            onBookOpened={(book, opened) => {
               setFailure(undefined);
-              setScreen({ kind: 'reading', libraryPath: screen.libraryPath, book, content });
+              setScreen({ kind: 'reading', libraryPath: screen.libraryPath, book, opened });
             }}
             onFailure={showFailure}
           />
@@ -93,7 +93,7 @@ export function App() {
         return (
           <ReadingView
             book={screen.book}
-            content={screen.content}
+            opened={screen.opened}
             onBackToLibrary={() => {
               setFailure(undefined);
               setScreen({ kind: 'library', libraryPath: screen.libraryPath });

@@ -4,7 +4,7 @@ import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach } from 'vitest';
-import { createLibrary, type Library } from './library';
+import { createLibrary, type Clock, type Library } from './library';
 
 const temporaryFolders: string[] = [];
 
@@ -21,18 +21,41 @@ export async function temporaryFolder(): Promise<string> {
   return folder;
 }
 
-/** A clock the test moves forward by hand. */
-export interface TestClock {
-  now: () => Date;
+/** A clock the test moves forward by hand. Timers run when the clock passes their time. */
+export interface TestClock extends Clock {
+  advanceSeconds: (seconds: number) => void;
   advanceMinutes: (minutes: number) => void;
 }
 
 export function testClock(start = '2026-12-06T12:00:00Z'): TestClock {
   let current = new Date(start).getTime();
+  const timers = new Set<{ dueAt: number; action: () => void }>();
+
+  function advance(milliseconds: number): void {
+    current += milliseconds;
+    const due = [...timers]
+      .filter((timer) => timer.dueAt <= current)
+      .sort((a, b) => a.dueAt - b.dueAt);
+    for (const timer of due) {
+      timers.delete(timer);
+      timer.action();
+    }
+  }
+
   return {
     now: () => new Date(current),
+    setTimer: (delayMilliseconds, action) => {
+      const timer = { dueAt: current + delayMilliseconds, action };
+      timers.add(timer);
+      return () => {
+        timers.delete(timer);
+      };
+    },
+    advanceSeconds: (seconds) => {
+      advance(seconds * 1000);
+    },
     advanceMinutes: (minutes) => {
-      current += minutes * 60_000;
+      advance(minutes * 60_000);
     },
   };
 }
@@ -42,7 +65,7 @@ export function startOn(appDataPath: string, clock: TestClock = testClock()): Li
   return createLibrary({
     appDataPath,
     moveToTrash: () => Promise.reject(new Error('nothing is moved to the trash here')),
-    now: clock.now,
+    clock,
   });
 }
 

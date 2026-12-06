@@ -22,6 +22,8 @@ declare module 'foliate-js/epub.js' {
     linear?: string;
     /** Size of the section's file in bytes. */
     size: number;
+    /** EPUB CFI of the section's item in the spine; places in the section build on it. */
+    cfi?: string;
   }
 
   export interface TocItem {
@@ -58,6 +60,8 @@ declare module 'foliate-js/epub.js' {
     /** Sends a `load` event with {@link ResourceLoad} details before loading a resource. */
     transformTarget: EventTarget;
     resolveHref(href: string): Destination | null;
+    /** Where an EPUB CFI leads. `index` is -1 if the book has no such section. */
+    resolveCFI(cfi: string): { index: number; anchor(doc: Document): Range };
     splitTOCHref(href: string | null): string[];
     getTOCFragment(doc: Document, id: string): Element | null;
     /** Frees the `blob:` URLs of the loaded sections and resources. */
@@ -87,4 +91,13 @@ declare module 'foliate-js/progress.js' {
     constructor(sections: Section[], sizePerLocation: number, sizePerTimeUnit: number);
     getProgress(index: number, fractionInSection: number): { fraction: number };
   }
+}
+
+declare module 'foliate-js/epubcfi.js' {
+  /** The EPUB CFI of a range in a section's document, relative to that document. */
+  export function fromRange(range: Range): string;
+  /** Joins EPUB CFIs across documents, e.g. a section's CFI with a CFI inside its document. */
+  export function joinIndir(...cfis: string[]): string;
+  /** CFIs for books without a package document, from the index of the section. */
+  export const fake: { fromIndex(index: number): string };
 }

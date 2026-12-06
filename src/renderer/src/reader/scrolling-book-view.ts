@@ -1,4 +1,5 @@
 import type { EPUB, TocItem } from 'foliate-js/epub.js';
+import * as CFI from 'foliate-js/epubcfi.js';
 import { SectionProgress, TOCProgress } from 'foliate-js/progress.js';
 import { openEpub } from './open-epub';
 
@@ -18,6 +19,8 @@ export interface ReadingLocation {
   tocEntryId: number | undefined;
   /** How far the reader is through the book, from 0 to 1. */
   fraction: number;
+  /** The text at the reading line, as an EPUB CFI. */
+  cfi: string;
 }
 
 /** A section of the book's reading order, shown in its own frame. */
@@ -28,8 +31,9 @@ interface SectionFrame {
 }
 
 /**
- * Text that the reader jumped to sits exactly at the top of the reading area. The reading line
- * lies a little below, so that rounding never attributes that text to the section before.
+ * The reading line: the text this far below the top of the reading area is where the reader is.
+ * Text that the reader jumped to sits exactly at the top of the reading area, so the reading
+ * line lies a little below, and rounding never attributes that text to the section before.
  */
 const readingLineOffset = 32;
 
@@ -83,8 +87,14 @@ export class ScrollingBookView {
     this.#column.className = 'book-column';
   }
 
-  /** Opens the book and shows its text from the start. Resolves with its table of contents. */
-  async open(content: Uint8Array): Promise<TocEntry[]> {
+  /**
+   * Opens the book and shows its text at the given place, or from the start. Resolves with its
+   * table of contents.
+   *
+   * @param startAt An EPUB CFI as reported in a {@link ReadingLocation}. A place that is not in
+   *   the book (e.g. from another version of it) is ignored.
+   */
+  async open(content: Uint8Array, startAt?: string): Promise<TocEntry[]> {
     const book = await openEpub(content);
     if (this.#wasDestroyed()) {
       book.destroy();
@@ -117,6 +127,7 @@ export class ScrollingBookView {
     if (this.#wasDestroyed()) return [];
 
     this.#scroller.scrollTop = 0;
+    if (startAt !== undefined) this.#goToCfi(startAt);
     this.#scroller.addEventListener('scroll', this.#scheduleReport, { passive: true });
     this.#resizeObserver.observe(this.#scroller);
     this.#report();
@@ -135,6 +146,23 @@ export class ScrollingBookView {
     const offsetInFrame = anchor ? anchor.getBoundingClientRect().top : 0;
     this.#scroller.scrollTop = this.#topOf(frame) + offsetInFrame;
     this.#report();
+  }
+
+  /** Scrolls so that the text an EPUB CFI marks sits at the reading line, if it is in the book. */
+  #goToCfi(cfi: string): void {
+    let target: { frame: SectionFrame; range: Range } | undefined;
+    try {
+      const destination = this.#book?.resolveCFI(cfi);
+      const frame = this.#frames.find((candidate) => candidate.index === destination?.index);
+      const doc = frame?.iframe.contentDocument;
+      if (destination && frame && doc) target = { frame, range: destination.anchor(doc) };
+    } catch {
+      // Not a place in this book.
+    }
+    if (!target) return;
+    // The reading line falls just inside the text's line, so that it is found there again.
+    this.#scroller.scrollTop =
+      this.#topOf(target.frame) + topOfRange(target.range) - readingLineOffset + 1;
   }
 
   /** Removes the book text and frees everything the view holds. Safe to call at any time. */
@@ -235,7 +263,10 @@ export class ScrollingBookView {
 
     const range = rangeAt(current.iframe, offsetInFrame);
     const tocItem = this.#tocProgress.getProgress(current.index, range);
-    return { tocEntryId: tocItem?.id, fraction };
+    const sectionCfi =
+      this.#book?.sections[current.index]?.cfi ?? CFI.fake.fromIndex(current.index);
+    const cfi = range ? CFI.joinIndir(sectionCfi, CFI.fromRange(range)) : sectionCfi;
+    return { tocEntryId: tocItem?.id, fraction, cfi };
   }
 }
 
@@ -262,6 +293,15 @@ function rangeAt(iframe: HTMLIFrameElement, offsetInFrame: number): Range | unde
   }
   range.collapse(true);
   return range;
+}
+
+/** Top of a range, relative to its document. A collapsed range between elements has no box. */
+function topOfRange(range: Range): number {
+  const box = range.getClientRects()[0];
+  if (box) return box.top;
+  const node = range.startContainer;
+  const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+  return element?.getBoundingClientRect().top ?? 0;
 }
 
 /** Whether an event target is a link or inside one. Works across frames, unlike `instanceof`. */

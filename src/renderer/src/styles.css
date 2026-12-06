@@ -159,8 +159,10 @@ button:disabled {
 }
 
 .book {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  column-gap: 16px;
+  align-items: center;
   width: 100%;
   text-align: left;
   border-radius: 0;
@@ -179,6 +181,17 @@ button:disabled {
 
 .book-author {
   font-size: 13.5px;
+}
+
+.book-title,
+.book-author {
+  grid-column: 1;
+}
+
+.book-progress {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  font-variant-numeric: tabular-nums;
 }
 
 .empty {

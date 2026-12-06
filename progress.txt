@@ -68,3 +68,21 @@ Notes for next iterations:
 - Typography (Literata, override book fonts/colors), images, links: own ticket. Book text currently shows the book's own/default styles.
 - Rail not hidden below 1000 px yet (workspace ticket).
 - Not verified: look on Windows/macOS; real-world EPUBs (only generated test EPUBs). QA by hand with real books.
+
+## #13 Lesefortschritt speichern und wiederherstellen (2026-12-06) — done
+
+Built:
+- Book data: `readingProgress: { cfi, percent (0–100), savedAt }` (book-data.ts, invalid -> dropped). BookSummary.readingProgressPercent (0 if never read). openBook -> readingProgress (module + API OpenedBook).
+- Throttle in the library module (src/main/library/reading-progress.ts): first save written at once, then at most every 5 s; held-back latest place written by timer when interval passed, or by flushReadingProgress. Different book held -> written first. Writes serialized; failed write stays held back. openBook flushes first.
+- Clock dependency is now `clock: Clock { now(), setTimer(ms, action) -> cancel }` (was `now`). TestClock runs timers on advanceSeconds/advanceMinutes.
+- Library module: updateBookData() serializes read-modify-write of book data files (openBook lastOpenedAt + progress) and never recreates a removed book.
+- API: saveReadingProgress(bookId, {cfi, percent}), flushReadingProgress(). Events beside API: window.alexandria.beforeClose(work) -> unregister.
+- Close handshake (src/main/closing.ts): window 'close' prevented -> send closeRequested -> preload runs registered work -> readyToClose (5 s timeout) -> library.flushReadingProgress() -> close. before-quit flag re-quits after window closed (macOS).
+- Renderer: ScrollingBookView reports `cfi` (section cfi + CFI.fromRange of caret at reading line), open(content, startAt?) scrolls saved CFI to reading line (+1 px). ReadingView saves on every new cfi, flushes on "‹ Bibliothek" (awaited, so list is fresh) and via beforeClose. LibraryView shows "N %" right of each book.
+- Tests: reading-progress.test.ts (9: empty, restart, file format, throttle w/ clock, flush, open while held back, keeps lastOpenedAt, last wins, no resurrect of removed book). e2e: restart restores place + list percent; back saves at once. Mutation-checked: interval 0, no flush in openBook, no close handshake -> tests fail.
+
+Notes for next iterations:
+- #17 (notes): register unsaved-note saving via window.alexandria.beforeClose; main already waits for it. Extend afterRenderer in index.ts only if module holds note state.
+- addBook still writes book data directly (not via updateBookData queue); fine for now, consider when #14 (replace) touches it.
+- Restore happens after frames fitted once; later height changes (fonts/images, #12) rely on Chrome scroll anchoring. Check with real books once #12 adds images/Literata.
+- Not verified: macOS Cmd+Q quit path (only Linux close via app.quit in e2e).

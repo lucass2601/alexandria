@@ -1,18 +1,30 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, shell } from 'electron';
 import { createAppApi } from './app-api';
+import { saveBeforeClosing } from './closing';
 import { systemDialogs } from './dialogs';
 import { serveApi } from './ipc';
-import { createLibrary } from './library/library';
+import { createLibrary, type Clock, type Library } from './library/library';
 import { installApplicationMenu } from './menu';
 
 // End-to-end tests start the app with a temporary app data folder.
 const appDataOverride = process.env.ALEXANDRIA_APP_DATA_DIR;
 if (appDataOverride) app.setPath('userData', appDataOverride);
 
-let mainWindow: BrowserWindow | undefined;
+const systemClock: Clock = {
+  now: () => new Date(),
+  setTimer: (delayMilliseconds, action) => {
+    const timer = setTimeout(action, delayMilliseconds);
+    return () => {
+      clearTimeout(timer);
+    };
+  },
+};
 
-function createMainWindow(): BrowserWindow {
+let mainWindow: BrowserWindow | undefined;
+let quitting = false;
+
+function createMainWindow(library: Library): BrowserWindow {
   const window = new BrowserWindow({
     width: 1280,
     height: 800,
@@ -33,8 +45,13 @@ function createMainWindow(): BrowserWindow {
   window.once('ready-to-show', () => {
     window.show();
   });
+  // Nothing the reader has done gets lost: first the renderer hands over what is pending, then
+  // the library writes what it still holds back.
+  saveBeforeClosing(window, () => library.flushReadingProgress());
   window.on('closed', () => {
     mainWindow = undefined;
+    // Closing the window held up quitting; on macOS the app would otherwise stay open.
+    if (quitting) app.quit();
   });
 
   // The window only ever shows the app itself.
@@ -56,7 +73,7 @@ void app.whenReady().then(() => {
   const library = createLibrary({
     appDataPath: app.getPath('userData'),
     moveToTrash: (path) => shell.trashItem(path),
-    now: () => new Date(),
+    clock: systemClock,
   });
   serveApi(
     createAppApi(
@@ -65,11 +82,15 @@ void app.whenReady().then(() => {
     ),
   );
   installApplicationMenu();
-  mainWindow = createMainWindow();
+  mainWindow = createMainWindow(library);
 
   app.on('activate', () => {
-    mainWindow ??= createMainWindow();
+    mainWindow ??= createMainWindow(library);
   });
+});
+
+app.on('before-quit', () => {
+  quitting = true;
 });
 
 app.on('window-all-closed', () => {

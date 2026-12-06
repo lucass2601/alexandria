@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { BookSummary } from '../../../shared/api';
+import type { BookSummary, OpenedBook } from '../../../shared/api';
 
 interface Props {
   libraryPath: string;
-  /** A book was opened for reading; `content` is its EPUB file. */
-  onBookOpened: (book: BookSummary, content: Uint8Array) => void;
+  /** A book was opened for reading. */
+  onBookOpened: (book: BookSummary, opened: OpenedBook) => void;
   onFailure: (error: unknown) => void;
 }
 
@@ -59,7 +59,7 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
       const result = await window.alexandria.openBook(book.bookId);
       switch (result.status) {
         case 'opened':
-          onBookOpened(book, result.content);
+          onBookOpened(book, result);
           return;
         case 'notOnThisMachine':
           setNotice('Dieses Buch ist auf diesem Rechner nicht vorhanden');
@@ -101,6 +101,9 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
               >
                 <span className="book-title">{book.title}</span>
                 {book.author !== '' && <span className="book-author mute">{book.author}</span>}
+                <span className="book-progress mute small">
+                  {Math.round(book.readingProgressPercent)} %
+                </span>
               </button>
             </li>
           ))}

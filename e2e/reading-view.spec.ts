@@ -2,6 +2,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { writeEpub, type TestChapter, type TestEpub } from '../test-support/epub';
 import {
   answerOpenDialogWith,
+  launchApp,
   launchWithNewLibrary,
   libraryHeading,
   removeTemporaryFolders,
@@ -58,6 +59,10 @@ function chapterHeading(window: Page, position: number, title: string) {
     .nth(position)
     .contentFrame()
     .getByRole('heading', { name: title });
+}
+
+async function shownPercent(window: Page): Promise<number> {
+  return Number(await readingProgress(window).getAttribute('aria-valuenow'));
 }
 
 /** Scrolls the book text by the given number of pixels, as the mouse wheel would. */
@@ -198,5 +203,56 @@ test('“‹ Bibliothek” returns to the library view, where the opened book no
 
   await expect(libraryHeading(window)).toBeVisible();
   await expect(books).toHaveText([/Zazie/, /Anna Karenina/]);
+  await app.close();
+});
+
+test('after a restart, the book opens where the reader left off', async () => {
+  const appDataPath = await temporaryFolder();
+  const { app, window } = await launchWithNewLibrary(appDataPath, await temporaryFolder());
+  await addBook(app, window, verwandlung);
+  await openBook(window, 'Die Verwandlung');
+  const toc = tableOfContents(window);
+  await toc.getByRole('button', { name: 'Zweites Kapitel' }).click();
+  const percentAtChapterStart = await shownPercent(window);
+  // Read on a little, then close the app right away: no time for saving while reading.
+  await scrollBookText(window, 500);
+  await expect.poll(() => shownPercent(window)).toBeGreaterThan(percentAtChapterStart);
+  const percent = await shownPercent(window);
+  await app.close();
+
+  const restarted = await launchApp(appDataPath);
+  const restartedWindow = await restarted.firstWindow();
+  await expect(restartedWindow.getByRole('list', { name: 'Bücher' })).toContainText(
+    `${String(percent)} %`,
+  );
+  await openBook(restartedWindow, 'Die Verwandlung');
+
+  await expect(
+    tableOfContents(restartedWindow).getByRole('button', { name: 'Zweites Kapitel' }),
+  ).toHaveAttribute('aria-current', 'location');
+  await expect(chapterHeading(restartedWindow, 1, 'Zweites Kapitel')).not.toBeInViewport();
+  await expect.poll(() => shownPercent(restartedWindow)).toBeGreaterThanOrEqual(percent - 1);
+  expect(await shownPercent(restartedWindow)).toBeLessThanOrEqual(percent + 1);
+  await restarted.close();
+});
+
+test('“‹ Bibliothek” saves the reading progress at once, and the library view shows it in percent', async () => {
+  const { app, window } = await launchWithNewLibrary(
+    await temporaryFolder(),
+    await temporaryFolder(),
+  );
+  await addBook(app, window, verwandlung);
+  const book = window.getByRole('list', { name: 'Bücher' }).getByRole('listitem');
+  await expect(book).toContainText('0 %');
+  await openBook(window, 'Die Verwandlung');
+  await tableOfContents(window).getByRole('button', { name: 'Drittes Kapitel' }).click();
+  await scrollBookText(window, 300);
+  await expect.poll(() => shownPercent(window)).toBeGreaterThan(70);
+  const percent = await shownPercent(window);
+
+  await window.getByRole('button', { name: '‹ Bibliothek' }).click();
+
+  await expect(libraryHeading(window)).toBeVisible();
+  await expect(book).toContainText(`${String(percent)} %`);
   await app.close();
 });
