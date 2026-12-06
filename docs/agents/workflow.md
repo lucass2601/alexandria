@@ -85,11 +85,21 @@ Die Qualität der Schleife hängt an ihren Checks: Typen, Linter, Unit-Tests, Ob
 | Betriebsart | Ablauf | Wofür | Skript |
 | --- | --- | --- | --- |
 | Beobachtet | Ein Durchlauf, der Nutzer schaut zu und greift ein | Riskante Tickets, Architektur, Prompt verbessern | `loop/once.sh` |
-| Unbeobachtet | Mehrere Durchläufe hintereinander, mit Obergrenze | Routine-Tickets auf stabiler Grundlage | `loop/afk.sh` (noch anzulegen) |
+| Unbeobachtet | Mehrere Durchläufe hintereinander, mit Obergrenze | Routine-Tickets auf stabiler Grundlage | `loop/afk.sh <Anzahl>` |
 
 Begonnen wird beobachtet. Riskante Tickets (Architektur, Schnittstellen, Unbekanntes) laufen immer beobachtet, weil ihr Code bleibt und Abkürzungen sich durch alles ziehen. Unbeobachtet läuft die Schleife erst, wenn die Grundlage steht und der Prompt sich bewährt hat. Danach prüft der Nutzer die Commits.
 
 Unbeobachtete Durchläufe haben immer eine Obergrenze an Iterationen und laufen in der eingebauten Sandbox von Claude Code, die Dateizugriffe und Netzwerk einschränkt.
+
+Die Sandbox ist in `loop/sandbox.json` eingestellt:
+
+- Schreiben nur im Repo und im temporären Ordner der Sitzung. Lesen überall.
+- Netzwerk nur zu GitHub und zur npm-Registry.
+- Lokale Unix-Sockets sind frei, sonst erreicht Electron in den Oberflächen-Tests das Display von WSLg nicht.
+- `git push` läuft als einziger Befehl außerhalb der Sandbox, weil SSH nicht durch ihren Proxy geht.
+- Befehle, die eine Rückfrage bräuchten, werden ohne Rückfrage abgelehnt.
+
+Unter Linux und WSL braucht die Sandbox `sudo apt install bubblewrap socat`. Fehlt sie, bricht der Durchlauf ab, statt ungeschützt zu laufen.
 
 ### Wohin committet wird
 

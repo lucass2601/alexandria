@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Unattended run: up to <iterations> fresh, non-interactive iterations, one ticket each.
+# Runs inside Claude Code's built-in sandbox (settings in loop/sandbox.json).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+if [ -z "${1:-}" ]; then
+  echo "Usage: $0 <iterations>"
+  exit 1
+fi
+
+for ((i = 1; i <= $1; i++)); do
+  tickets=$(loop/frontier.sh)
+  if [ -z "$tickets" ]; then
+    echo "No unblocked tickets left after $((i - 1)) iterations."
+    exit 0
+  fi
+
+  echo "=== Iteration $i of $1"
+  result=$(claude --settings loop/sandbox.json --permission-mode acceptEdits -p "$(cat loop/prompt.md)
+
+## Unblocked tickets
+
+$tickets" </dev/null)
+
+  echo "$result"
+
+  if [[ "$result" == *"<promise>COMPLETE</promise>"* ]]; then
+    echo "All tickets done after $i iterations."
+    exit 0
+  fi
+done
