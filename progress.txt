@@ -15,6 +15,7 @@ Decisions:
 - TypeScript pinned to 6.0.x: typescript-eslint 8.74 supports only <6.1 (TS 7 is latest).
 - Electron 45 downloads its binary lazily -> postinstall `install-electron` so npm start works offline.
 - Prettier ignores *.md/docs/prototypes (hand-written German docs stay untouched).
+- vitest.config.mts (not .ts): package is CommonJS, Vite warns about ESM config loaded as CJS.
 - appData = Electron userData directly (settings.json; later books/).
 
 Notes for next iterations:

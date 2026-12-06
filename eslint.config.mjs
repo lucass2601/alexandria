@@ -26,7 +26,13 @@ export default defineConfig(
     languageOptions: { globals: globals.browser },
   },
   {
-    files: ['src/main/**/*.ts', 'src/preload/**/*.ts', 'e2e/**/*.ts', '*.config.ts'],
+    files: [
+      'src/main/**/*.ts',
+      'src/preload/**/*.ts',
+      'e2e/**/*.ts',
+      '*.config.ts',
+      '*.config.mts',
+    ],
     languageOptions: { globals: globals.node },
   },
   {
