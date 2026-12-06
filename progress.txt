@@ -19,6 +19,6 @@ Decisions:
 - appData = Electron userData directly (settings.json; later books/).
 
 Notes for next iterations:
-- WSL needs `sudo apt install libnss3 libasound2t64` for Electron (not installed on this machine; this iteration used debs extracted to a scratch dir via LD_LIBRARY_PATH). User must install them before the next run, else test:e2e fails.
+- WSL needs `sudo apt install libnss3 libasound2t64` for Electron. Installed by user after #9; `npm run check` verified green without workarounds.
 - Library module is stateless so far; book ops will need the opened library path (keep it in the module after open/create).
 - moveToTrash and now are passed but unused yet.
