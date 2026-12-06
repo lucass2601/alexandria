@@ -198,10 +198,10 @@ button:disabled {
   color: var(--mute);
 }
 
-/* Reading view (prototype variant B): rail | book text. */
+/* Reading view (prototype variant B): rail | book text | workspace. */
 .reading {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 200px minmax(0, 1fr) minmax(300px, 42%);
   height: 100%;
 }
 
@@ -291,4 +291,134 @@ button:disabled {
   display: block;
   width: 100%;
   border: 0;
+}
+
+/* Workspace: note tree | editor. */
+.workspace {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  min-height: 0;
+  border-left: 1px solid var(--line);
+}
+
+.note-tree {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  padding: 10px 6px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+  font-size: 13.5px;
+}
+
+.note-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.note-tree ul ul {
+  padding-left: 14px;
+}
+
+.note-tree li button {
+  display: block;
+  width: 100%;
+  padding: 3px 6px;
+  border-radius: 5px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-tree .folder {
+  color: var(--mute);
+}
+
+.note-tree .folder.selected {
+  color: var(--ink);
+}
+
+.folder-marker {
+  display: inline-block;
+  width: 1em;
+}
+
+.note-tree .note[aria-current='true'] {
+  background: color-mix(in srgb, var(--acc) 16%, transparent);
+  font-weight: 500;
+}
+
+.new-entry input {
+  width: 100%;
+  padding: 2px 5px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--acc);
+  border-radius: 5px;
+}
+
+.new-entry-notice {
+  margin: 4px 2px 6px;
+  color: var(--danger);
+  font-size: 12px;
+  white-space: normal;
+}
+
+.note-tree-actions {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  margin-top: 8px;
+}
+
+.note-tree-actions button {
+  padding: 3px 6px;
+  border-radius: 5px;
+  text-align: left;
+  color: var(--mute);
+}
+
+.note-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 8px 14px;
+}
+
+.note-name {
+  margin: 6px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor {
+  flex: 1;
+  width: 100%;
+  padding: 10px 4px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ink);
+  font:
+    14px/1.6 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+.save-status {
+  min-height: 1.5em;
+  margin: 0;
+}
+
+.no-note {
+  padding: 16px 4px;
+  color: var(--mute);
+  font-size: 13.5px;
 }

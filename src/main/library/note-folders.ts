@@ -2,6 +2,7 @@
 // Alexandria finds the folder of a book even after the reader renamed or moved it within `notes/`.
 import { mkdir, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { portableNameFrom } from './file-names';
 import { isFileNotFound, writeFileAtomically } from './files';
 import { notesFolderOf } from './library-folder';
 
@@ -21,10 +22,15 @@ export async function findNoteFolder(
   }
   for (const entry of entries) {
     if (!entry.isFile() || entry.name !== identityFileName) continue;
-    const identity = await readFile(join(entry.parentPath, entry.name), 'utf8').catch(() => '');
-    if (identity.trim() === bookId) return entry.parentPath;
+    if (await isNoteFolderOf(entry.parentPath, bookId)) return entry.parentPath;
   }
   return undefined;
+}
+
+/** Whether the folder is the note folder of the book, i.e. holds its identity file. */
+export async function isNoteFolderOf(folder: string, bookId: string): Promise<boolean> {
+  const identity = await readFile(join(folder, identityFileName), 'utf8').catch(() => '');
+  return identity.trim() === bookId;
 }
 
 /** Creates an empty note folder for a book, named after its title, with its identity file. */
@@ -51,22 +57,17 @@ async function createFolderWithFreeName(parent: string, name: string): Promise<s
   }
 }
 
-// Characters Windows forbids in file names, and control characters.
-const forbiddenCharacters = /[<>:"/\\|?*\p{Cc}]/gu;
-const reservedName = /^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$/i;
 const maximumLength = 100;
 const characters = new Intl.Segmenter('de', { granularity: 'grapheme' });
 
 /**
  * A folder name that Windows and macOS both accept, because the library is synced between them:
- * forbidden and control characters become `_`, long titles are cut, trailing dots and spaces go.
+ * long titles are cut, then forbidden characters are replaced (see {@link portableNameFrom}).
  */
 function folderNameFor(title: string): string {
-  const safe = title.replace(forbiddenCharacters, '_');
-  const name = Array.from(characters.segment(safe), ({ segment }) => segment)
+  const cut = Array.from(characters.segment(title), ({ segment }) => segment)
     .slice(0, maximumLength)
-    .join('')
-    .replace(/[. ]+$/, '');
-  if (name === '') return 'Buch';
-  return reservedName.test(name) ? `${name}_` : name;
+    .join('');
+  const name = portableNameFrom(cut);
+  return name === '' ? 'Buch' : name;
 }

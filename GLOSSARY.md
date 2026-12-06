@@ -58,6 +58,16 @@ Eine vom Nutzer selbst geschriebene Markdown-Datei in einem **Notizordner**.
 _Code_: `note`
 _Avoid_: Kommentar, Annotation
 
+**Notizbaum**:
+Die Unterordner und **Notizen** eines **Notizordners**, wie der **Arbeitsbereich** sie zeigt. Einträge, die mit einem Punkt beginnen, und andere Dateien gehören nicht dazu.
+_Code_: `noteTree`
+_Avoid_: Dateibaum, Explorer
+
+**Arbeitsbereich**:
+Der Teil der Leseansicht rechts neben dem Buchtext, mit dem **Notizbaum** des **Buchs** und dem Editor für die offene **Notiz**.
+_Code_: `workspace`
+_Avoid_: Seitenleiste, Panel
+
 **Textreferenz** _(noch nicht konzipiert, nach dem MVP)_:
 Ein Verweis aus einer **Notiz** auf genau eine Stelle in einem **Buch**.
 _Code_: `textReference`

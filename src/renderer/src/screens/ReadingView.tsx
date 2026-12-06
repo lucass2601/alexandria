@@ -5,6 +5,7 @@ import {
   type ReadingLocation,
   type TocEntry,
 } from '../reader/scrolling-book-view';
+import { Workspace } from '../workspace/Workspace';
 
 interface Props {
   book: BookSummary;
@@ -16,8 +17,9 @@ interface Props {
 
 /**
  * The reading view (ADR 0007): on the left a fixed rail with the way back to the library, title,
- * author, table of contents and reading progress; beside it the book text, scrolling continuously.
- * It opens the book where the reader left off and saves the reading progress while they read.
+ * author, table of contents and reading progress; beside it the book text, scrolling continuously;
+ * on the right the workspace with the book's notes. It opens the book where the reader left off
+ * and saves the reading progress while they read.
  */
 export function ReadingView({ book, opened, onBackToLibrary, onFailure }: Props) {
   const bookTextRef = useRef<HTMLElement>(null);
@@ -107,6 +109,7 @@ export function ReadingView({ book, opened, onBackToLibrary, onFailure }: Props)
         <p className="progress-text mute small">{percent} %</p>
       </aside>
       <section className="book-text" aria-label="Buchtext" ref={bookTextRef} />
+      <Workspace bookId={book.bookId} lastOpenNote={opened.lastOpenNote} onFailure={onFailure} />
     </div>
   );
 }

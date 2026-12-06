@@ -5,6 +5,11 @@ import type {
   BookSummary,
   ExistingLibraryOpening,
   NewLibraryCreation,
+  NoteOpening,
+  NotePath,
+  NoteSaving,
+  NoteTreeCreation,
+  NoteTreeEntry,
   ReadingProgress,
   SavedLibraryOpening,
 } from '../../shared/api';
@@ -14,7 +19,8 @@ import { readEpubMetadata } from './epub';
 import { createLibraryFolders, isLibraryFolder } from './library-folder';
 import { hasLocalCopy, localCopyPath, saveLocalCopy } from './local-copies';
 import { readMachineSettings, updateMachineSettings } from './machine-settings';
-import { createNoteFolder, findNoteFolder } from './note-folders';
+import { createNoteFolder, findNoteFolder, isNoteFolderOf } from './note-folders';
+import * as notes from './notes';
 import { throttledProgressSaving } from './reading-progress';
 
 /** The time, and timers. */
@@ -41,6 +47,8 @@ export type BookOpening =
       bookPath: string;
       /** Where the reader left off, on any machine; `undefined` for a book never read. */
       readingProgress: ReadingProgress | undefined;
+      /** The note opened last, on any machine; `undefined` if none was opened yet. */
+      lastOpenNote: NotePath | undefined;
     }
   /** The book is in the library, but this machine has no copy of it. */
   | { status: 'notOnThisMachine' };
@@ -77,6 +85,20 @@ export interface Library {
   saveReadingProgress(bookId: string, progress: ReadingProgress): Promise<void>;
   /** Saves held back reading progress at once, e.g. when the reader leaves the reading view. */
   flushReadingProgress(): Promise<void>;
+
+  /**
+   * The subfolders and notes in the note folder of a book, folders first, each by name. Entries
+   * starting with a dot and files other than `.md` are left out.
+   */
+  readNoteTree(bookId: string): Promise<NoteTreeEntry[]>;
+  /** Creates an empty note in a folder of the note tree; adds `.md` to the name if missing. */
+  createNote(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
+  /** Creates an empty subfolder in a folder of the note tree. */
+  createNoteSubfolder(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
+  /** Reads a note and remembers it as the book's last open note. */
+  openNote(bookId: string, note: NotePath): Promise<NoteOpening>;
+  /** Writes the content of a note. Never creates a note that is gone. */
+  saveNote(bookId: string, note: NotePath, content: string): Promise<NoteSaving>;
 }
 
 export function createLibrary(dependencies: LibraryDependencies): Library {
@@ -84,6 +106,8 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
   let openedLibraryPath: string | undefined;
   // One change of a book data file after the other, so that no change gets lost.
   let bookDataUpdates = Promise.resolve();
+  // Where the note folders of books were last found, by book ID.
+  const noteFolders = new Map<string, string>();
   const progressSaving = throttledProgressSaving(clock, async (bookId, readingProgress) => {
     await updateBookData(await openLibraryPath(), bookId, (book) => ({
       ...book,
@@ -94,6 +118,7 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
   async function open(libraryPath: string, remember: boolean): Promise<void> {
     if (remember) await updateMachineSettings(appDataPath, { libraryPath });
     openedLibraryPath = libraryPath;
+    noteFolders.clear();
   }
 
   async function openLibraryPath(): Promise<string> {
@@ -126,6 +151,24 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       () => undefined,
     );
     return update;
+  }
+
+  /**
+   * The note folder of a book, found by its identity file wherever the reader moved it within
+   * `notes/`. If the reader deleted it, a new, empty one is created (ADR 0003).
+   */
+  async function noteFolderOf(bookId: string): Promise<string> {
+    const libraryPath = await openLibraryPath();
+    // Searching all of `notes/` on every save would be slow, and the folder rarely moves.
+    const known = noteFolders.get(bookId);
+    if (known !== undefined && (await isNoteFolderOf(known, bookId))) return known;
+    const book = await readBookData(libraryPath, bookId);
+    if (book === undefined) throw new Error(`The book is not in the library: ${bookId}`);
+    const folder =
+      (await findNoteFolder(libraryPath, bookId)) ??
+      (await createNoteFolder(libraryPath, bookId, book.title));
+    noteFolders.set(bookId, folder);
+    return folder;
   }
 
   async function summaryOf(book: BookData): Promise<BookSummary> {
@@ -215,7 +258,7 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
         lastOpenedAt: clock.now().toISOString(),
       }));
       if (book === undefined) throw notInLibrary;
-      const { readingProgress } = book;
+      const { readingProgress, lastOpenNote } = book;
       return {
         status: 'opened',
         bookPath: localCopyPath(appDataPath, bookId),
@@ -223,12 +266,37 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
           cfi: readingProgress.cfi,
           percent: readingProgress.percent,
         },
+        lastOpenNote,
       };
     },
 
     saveReadingProgress: (bookId, progress) => progressSaving.save(bookId, progress),
 
     flushReadingProgress: () => progressSaving.flush(),
+
+    readNoteTree: async (bookId) => notes.readNoteTree(await noteFolderOf(bookId)),
+
+    createNote: async (bookId, folder, name) =>
+      notes.createNote(await noteFolderOf(bookId), folder, name),
+
+    createNoteSubfolder: async (bookId, folder, name) =>
+      notes.createNoteSubfolder(await noteFolderOf(bookId), folder, name),
+
+    async openNote(bookId, note) {
+      const content = await notes.readNote(await noteFolderOf(bookId), note);
+      if (content === undefined) return { status: 'notFound' };
+      // Written only when it changes, so that switching back and forth touches no synced file.
+      const libraryPath = await openLibraryPath();
+      if ((await readBookData(libraryPath, bookId))?.lastOpenNote !== note) {
+        await updateBookData(libraryPath, bookId, (book) => ({ ...book, lastOpenNote: note }));
+      }
+      return { status: 'opened', content };
+    },
+
+    async saveNote(bookId, note, content) {
+      const written = await notes.writeNote(await noteFolderOf(bookId), note, content);
+      return { status: written ? 'saved' : 'notFound' };
+    },
   };
 }
 

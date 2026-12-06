@@ -86,3 +86,27 @@ Notes for next iterations:
 - addBook still writes book data directly (not via updateBookData queue); fine for now, consider when #14 (replace) touches it.
 - Restore happens after frames fitted once; later height changes (fonts/images, #12) rely on Chrome scroll anchoring. Check with real books once #12 adds images/Literata.
 - Not verified: macOS Cmd+Q quit path (only Linux close via app.quit in e2e).
+
+## #17 Arbeitsbereich: Notizbaum und Editor (2026-12-06) — done
+
+Built:
+- Library module note ops: readNoteTree(bookId), createNote(bookId, folder, name), createNoteSubfolder(...), openNote(bookId, note) -> {opened, content} | notFound (remembers lastOpenNote in book data, written only if changed), saveNote(bookId, note, content) -> saved | notFound (never recreates a note deleted outside). openBook returns lastOpenNote (module + API OpenedBook).
+- NotePath = relative path with '/' on every OS, '' = note folder. Files: src/main/library/notes.ts (tree, create, read, write; pathIn() rejects '..', hidden segments, backslashes, anything outside the note folder; read/write only *.md), file-names.ts (isPortableName, portableNameFrom, isSameName = NFC + case-insensitive; note-folders.ts now uses it), note-folders.ts isNoteFolderOf().
+- library.ts noteFolderOf(bookId): cached path per book, verified via identity file, else findNoteFolder, else creates a new empty one (PRD: deleted outside -> silently new). Cache cleared when a library is opened.
+- Names: trimmed; '.md' appended unless present (case-insensitive); invalid = Windows-forbidden chars, control chars, leading dot, trailing dot/space, reserved (CON, nul.md), >255 UTF-8 bytes; taken = any entry in that folder, case-insensitive + NFC (so free on every synced machine).
+- Renderer: src/renderer/src/workspace/ — use-open-note.ts (open note state, autosave 1 s after last input, saves serialized, flush on open other note / unmount / beforeClose), NoteTree.tsx (nav "Notizen", folders aria-expanded, open note aria-current="true", inline name input "Name der neuen Notiz"/"Name des neuen Ordners", Enter creates, Escape/blur cancels, notice role=alert), Workspace.tsx (section "Arbeitsbereich"; textarea "Notiz", status "Speicherstand" = "gespeichert"; hint "Noch keine Notiz – lege links eine an").
+- Selection: clicking a folder selects it (+ toggles), clicking a note selects its folder, click on empty tree area selects the note folder. New entries go into the selected folder. Folders expanded by default (collapsed set).
+- Layout: .reading grid 200px | book | minmax(300px, 42%); workspace 150px tree | editor. Editor font ui-monospace/SFMono/Menlo/Consolas (system fonts, nothing loaded).
+- Tests: notes.test.ts (27). e2e/workspace.spec.ts (3: new note + autosave + file content; close saves at once + reopens last note after restart; subfolder, selection, collapse, taken/invalid). Mutation-checked: no beforeClose -> close test fails; no exists-check -> notFound test fails.
+- Glossary: Notizbaum, Arbeitsbereich.
+
+Decisions:
+- Plain <textarea>, no code editor library (PRD allows either; no dependency, monospace, no toolbar/preview). Revisit if large notes get slow or undo across saves is wanted.
+- No Fassungskennung yet: #19 adds version to openNote/saveNote (+ conflict result) and the watcher. saveNote already refuses to recreate a missing note.
+- "＋" (fullwidth) has no glyph in Inter -> ASCII "+".
+
+Notes for next iterations:
+- #19: extend NoteOpening with version, saveNote(…, expectedVersion) -> conflict; renderer state in use-open-note.ts (saved/unsaved -> add conflict). Watcher must ignore writeFileAtomically's temp files (`<name>.md.<uuid>.tmp`, not .md so not in tree, but they trigger fs events).
+- #18: grid columns in styles.css .reading / .workspace; hide .rail and .note-tree under 1000 px.
+- #16: noteFolderOf() already recreates a deleted note folder silently on any note op (opening the book reads the tree) — #16 only needs its tests + naming rules.
+- Not verified: Windows/macOS look, IME input in textarea, very large notes.

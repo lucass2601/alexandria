@@ -3,7 +3,7 @@
 // machines working on different books never touch the same file while syncing.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { ReadingProgress } from '../../shared/api';
+import type { NotePath, ReadingProgress } from '../../shared/api';
 import { storageNameOf } from './book-id';
 import { isFileNotFound, writeFileAtomically } from './files';
 import { bookDataFolderOf } from './library-folder';
@@ -19,6 +19,8 @@ export interface BookData {
   lastOpenedAt?: string;
   /** The place last read, on any machine. */
   readingProgress?: StoredReadingProgress;
+  /** The note opened last, on any machine; relative to the note folder, which may be renamed. */
+  lastOpenNote?: NotePath;
 }
 
 export interface StoredReadingProgress extends ReadingProgress {
@@ -89,7 +91,8 @@ async function readJsonObject(path: string): Promise<Record<string, unknown> | u
 }
 
 function parseBookData(stored: Record<string, unknown>): BookData | undefined {
-  const { bookId, title, author, fingerprints, lastOpenedAt, readingProgress } = stored;
+  const { bookId, title, author, fingerprints, lastOpenedAt, readingProgress, lastOpenNote } =
+    stored;
   if (typeof bookId !== 'string' || typeof title !== 'string' || typeof author !== 'string') {
     return undefined;
   }
@@ -102,6 +105,7 @@ function parseBookData(stored: Record<string, unknown>): BookData | undefined {
       : [],
     ...(typeof lastOpenedAt === 'string' && { lastOpenedAt }),
     ...parseReadingProgress(readingProgress),
+    ...(typeof lastOpenNote === 'string' && { lastOpenNote }),
   };
 }
 

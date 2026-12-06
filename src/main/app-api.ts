@@ -43,10 +43,18 @@ export function createAppApi(library: Library, dialogs: SystemDialogs): Alexandr
         status: 'opened',
         content: await readFile(opening.bookPath),
         readingProgress: opening.readingProgress,
+        lastOpenNote: opening.lastOpenNote,
       };
     },
 
     saveReadingProgress: (bookId, progress) => library.saveReadingProgress(bookId, progress),
     flushReadingProgress: () => library.flushReadingProgress(),
+
+    readNoteTree: (bookId) => library.readNoteTree(bookId),
+    createNote: (bookId, folder, name) => library.createNote(bookId, folder, name),
+    createNoteSubfolder: (bookId, folder, name) =>
+      library.createNoteSubfolder(bookId, folder, name),
+    openNote: (bookId, note) => library.openNote(bookId, note),
+    saveNote: (bookId, note, content) => library.saveNote(bookId, note, content),
   };
 }

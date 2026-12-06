@@ -54,7 +54,42 @@ export interface OpenedBook {
   content: Uint8Array;
   /** Where the reader left off; `undefined` for a book never read. */
   readingProgress: ReadingProgress | undefined;
+  /** The note of this book opened last, on any machine; `undefined` if none was opened yet. */
+  lastOpenNote: NotePath | undefined;
 }
+
+/**
+ * Where a note or subfolder lies in the note folder of its book: the names from the note folder
+ * down to it, joined with `/` on every system (e.g. `Figuren/Hans Castorp.md`). The note folder
+ * itself is the empty path.
+ */
+export type NotePath = string;
+
+/** A subfolder or note in the note tree of a book. */
+export type NoteTreeEntry =
+  | { kind: 'folder'; name: string; path: NotePath; entries: NoteTreeEntry[] }
+  /** A Markdown file; `name` includes its extension `.md`. */
+  | { kind: 'note'; name: string; path: NotePath };
+
+/** Result of creating a note or subfolder in the note tree. */
+export type NoteTreeCreation =
+  | { status: 'created'; path: NotePath }
+  /** Windows or macOS would not accept the name, or the entry would be hidden. Nothing was created. */
+  | { status: 'invalidName' }
+  /** The folder already holds an entry of that name. Nothing was created. */
+  | { status: 'nameTaken' };
+
+/** Result of opening a note. */
+export type NoteOpening =
+  | { status: 'opened'; content: string }
+  /** The note is gone, e.g. deleted or moved outside Alexandria. */
+  | { status: 'notFound' };
+
+/** Result of saving a note. */
+export type NoteSaving =
+  | { status: 'saved' }
+  /** The note is gone, e.g. deleted or moved outside Alexandria. It was not created again. */
+  | { status: 'notFound' };
 
 /** Result of opening a book for reading. */
 export type BookToRead =
@@ -84,6 +119,17 @@ export interface AlexandriaApi {
   saveReadingProgress(bookId: string, progress: ReadingProgress): Promise<void>;
   /** Saves held back reading progress at once, e.g. when the reader leaves the reading view. */
   flushReadingProgress(): Promise<void>;
+
+  /** The subfolders and notes in the note folder of a book, folders first, each by name. */
+  readNoteTree(bookId: string): Promise<NoteTreeEntry[]>;
+  /** Creates an empty note in a folder of the note tree; adds `.md` to the name if missing. */
+  createNote(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
+  /** Creates an empty subfolder in a folder of the note tree. */
+  createNoteSubfolder(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
+  /** Reads a note and remembers it as the book's last open note. */
+  openNote(bookId: string, note: NotePath): Promise<NoteOpening>;
+  /** Writes the content of a note. Never creates a note that is gone. */
+  saveNote(bookId: string, note: NotePath, content: string): Promise<NoteSaving>;
 }
 
 export type AlexandriaApiMethod = keyof AlexandriaApi;
@@ -98,6 +144,11 @@ export const alexandriaApiMethods = [
   'openBook',
   'saveReadingProgress',
   'flushReadingProgress',
+  'readNoteTree',
+  'createNote',
+  'createNoteSubfolder',
+  'openNote',
+  'saveNote',
 ] as const satisfies readonly AlexandriaApiMethod[];
 
 type MissingApiMethod = Exclude<AlexandriaApiMethod, (typeof alexandriaApiMethods)[number]>;
