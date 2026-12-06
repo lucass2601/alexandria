@@ -79,17 +79,44 @@ export type NoteTreeCreation =
   /** The folder already holds an entry of that name. Nothing was created. */
   | { status: 'nameTaken' };
 
+/**
+ * Identifies one content of a note file (a hash of it). Saving a note names the version it
+ * changes, so that a change made outside Alexandria in the meantime is never overwritten silently.
+ */
+export type NoteVersion = string;
+
 /** Result of opening a note. */
 export type NoteOpening =
-  | { status: 'opened'; content: string }
+  | { status: 'opened'; content: string; version: NoteVersion }
   /** The note is gone, e.g. deleted or moved outside Alexandria. */
   | { status: 'notFound' };
 
 /** Result of saving a note. */
 export type NoteSaving =
-  | { status: 'saved' }
+  /** Written; the next save of the note names `version`. */
+  | { status: 'saved'; version: NoteVersion }
+  /**
+   * The file is no longer the version the save named: it was changed outside Alexandria. Nothing
+   * was written. Gives the file's content, and its version for overwriting it after all.
+   */
+  | { status: 'conflict'; content: string; version: NoteVersion }
   /** The note is gone, e.g. deleted or moved outside Alexandria. It was not created again. */
   | { status: 'notFound' };
+
+/** A change in the watched note folder of a book, made outside Alexandria. */
+export type NoteFolderChange =
+  /** Something in the note folder changed; the note tree may look different now. */
+  | { kind: 'noteTreeChanged'; bookId: string }
+  /** The open note was changed outside Alexandria; gives its new content and version. */
+  | {
+      kind: 'noteChangedOutside';
+      bookId: string;
+      note: NotePath;
+      content: string;
+      version: NoteVersion;
+    }
+  /** The open note was deleted or moved outside Alexandria. */
+  | { kind: 'noteRemovedOutside'; bookId: string; note: NotePath };
 
 /** Result of opening a book for reading. */
 export type BookToRead =
@@ -128,8 +155,24 @@ export interface AlexandriaApi {
   createNoteSubfolder(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
   /** Reads a note and remembers it as the book's last open note. */
   openNote(bookId: string, note: NotePath): Promise<NoteOpening>;
-  /** Writes the content of a note. Never creates a note that is gone. */
-  saveNote(bookId: string, note: NotePath, content: string): Promise<NoteSaving>;
+  /**
+   * Writes the content of a note if the file still is the given version. Never creates a note
+   * that is gone.
+   */
+  saveNote(
+    bookId: string,
+    note: NotePath,
+    content: string,
+    expectedVersion: NoteVersion,
+  ): Promise<NoteSaving>;
+  /**
+   * Watches the note folder of a book and reports its changes through
+   * {@link AlexandriaEvents.onNoteFolderChange}, until another note folder is watched or watching
+   * stops.
+   */
+  watchNoteFolder(bookId: string): Promise<void>;
+  /** Stops watching the note folder. */
+  stopWatchingNoteFolder(): Promise<void>;
 }
 
 export type AlexandriaApiMethod = keyof AlexandriaApi;
@@ -149,6 +192,8 @@ export const alexandriaApiMethods = [
   'createNoteSubfolder',
   'openNote',
   'saveNote',
+  'watchNoteFolder',
+  'stopWatchingNoteFolder',
 ] as const satisfies readonly AlexandriaApiMethod[];
 
 type MissingApiMethod = Exclude<AlexandriaApiMethod, (typeof alexandriaApiMethods)[number]>;
@@ -168,9 +213,16 @@ export interface AlexandriaEvents {
    * work, without asking the reader anything. Returns a function that unregisters the work.
    */
   beforeClose(work: () => Promise<void>): () => void;
+  /**
+   * Registers a listener for changes in the watched note folder (see
+   * {@link AlexandriaApi.watchNoteFolder}). Returns a function that unregisters it.
+   */
+  onNoteFolderChange(listener: (change: NoteFolderChange) => void): () => void;
 }
 
 /** The main process tells the renderer that the app is about to close. */
 export const closeRequestedChannel = 'alexandria:closeRequested';
 /** The renderer tells the main process that its work before closing is done. */
 export const readyToCloseChannel = 'alexandria:readyToClose';
+/** The main process tells the renderer of a change in the watched note folder. */
+export const noteFolderChangedChannel = 'alexandria:noteFolderChanged';

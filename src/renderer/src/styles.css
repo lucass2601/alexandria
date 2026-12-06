@@ -422,3 +422,29 @@ button:disabled {
   color: var(--mute);
   font-size: 13.5px;
 }
+
+/* A modal question to the reader, e.g. which version of a note counts. */
+.dialog {
+  max-width: 30em;
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--ink) 18%, transparent);
+}
+
+.dialog::backdrop {
+  background: color-mix(in srgb, var(--ink) 25%, transparent);
+}
+
+.dialog h2 {
+  margin: 0 0 10px;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.dialog .actions {
+  justify-content: flex-end;
+  margin-top: 16px;
+}

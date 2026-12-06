@@ -110,3 +110,20 @@ Notes for next iterations:
 - #18: grid columns in styles.css .reading / .workspace; hide .rail and .note-tree under 1000 px.
 - #16: noteFolderOf() already recreates a deleted note folder silently on any note op (opening the book reads the tree) — #16 only needs its tests + naming rules.
 - Not verified: Windows/macOS look, IME input in textarea, very large notes.
+
+## #19 Änderungen von außen und Konflikte (2026-12-06) — done
+
+Built:
+- Fassungskennung (NoteVersion = sha256 hex of the file bytes; glossary). openNote -> {content, version}; saveNote(bookId, note, content, expectedVersion) -> saved{version} | conflict{content, version of the file} | notFound. notes.ts readNote/writeNote compare before writing (folder/ENOTDIR = notFound).
+- Library module: openNotes map (bookId -> open note + version Alexandria last read/wrote; set by openNote, updated by saveNote incl. conflict). watchNoteFolder(bookId, onChange) -> stop. folder-watch.ts: fs.watch recursive, bundled after 100 ms quiet (real timers, not the clock: fs events are real time). Per bundle: re-find note folder (restart watcher if moved), check open note -> noteChangedOutside{content, version} / noteRemovedOutside, THEN noteTreeChanged (so a bundle is reported whole; tests rely on that order).
+- noteAccess = oneAfterTheOther() serializes openNote read, saveNote and the open-note check, so a check never sees an own save before its version is known. one-after-the-other.ts also replaces the hand-written bookDataUpdates chain.
+- API: watchNoteFolder(bookId), stopWatchingNoteFolder() (app-api keeps one watch, start/stop serialized); event window.alexandria.onNoteFolderChange(listener) on channel alexandria:noteFolderChanged; createAppApi got 3rd arg RendererEvents.
+- Renderer use-open-note.ts: EditorContent = saved | unsaved | conflict (fileContent + file version) | removed (unsaved input left over, read-only textarea under the hint). Only 'unsaved' is ever saved (timer, open other, unmount, beforeClose). Pure transitions afterSaving/afterOutsideChange. loadFileVersion / keepOwnVersion (saves with the file's version).
+- ConflictDialog.tsx: <dialog> showModal (blocks the window, Escape prevented), title "Notiz von außen geändert", [Datei-Fassung laden] [Meine Fassung behalten], neither preselected. .dialog styles.
+- Workspace: starts/stops watching, reloads tree on noteTreeChanged, resets selected folder if it vanished.
+- Tests: notes.test.ts (+4 version/conflict), note-folder-watch.test.ts (7: tree changes incl. subfolders, bundling, change outside with version, own save not reported, removed/moved, only the open note, stop). e2e workspace.spec.ts (+6: tree auto-update, silent reload, conflict keep own, conflict load file, close in conflict writes nothing, deleted open note). Mutation-checked: no own-version tracking -> unit test fails; saving in conflict -> 2 e2e fail.
+
+Notes for next iterations:
+- Not verified: Windows/macOS fs.watch behaviour (only Linux inotify here). QA on Windows: can the note folder (or `notes/`) still be renamed in Explorer while the book is open (watcher holds a dir handle)? macOS FSEvents after renaming the watched folder.
+- Note folder deleted outside while open: watcher check calls noteFolderOf, which silently creates a new empty one (same as tree reload; PRD-conform).
+- #18 layout: dialog is a modal <dialog>, independent of grid.

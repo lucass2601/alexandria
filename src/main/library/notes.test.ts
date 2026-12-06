@@ -18,6 +18,13 @@ async function machineWithBook() {
   return { library, libraryPath, noteFolder };
 }
 
+/** Opens a note that must be there and gives its content and version. */
+async function openedNote(library: Library, note: string) {
+  const opening = await library.openNote(bookId, note);
+  if (opening.status !== 'opened') throw new Error(`The note did not open: ${note}`);
+  return opening;
+}
+
 async function lastOpenNote(library: Library): Promise<string | undefined> {
   const opening = await library.openBook(bookId);
   if (opening.status !== 'opened') throw new Error('The book did not open.');
@@ -206,25 +213,25 @@ describe('notes', () => {
   it('a saved note is given when opened again, and lies in the note folder as Markdown file', async () => {
     const { library, noteFolder } = await machineWithBook();
     await library.createNote(bookId, '', 'Gedanken');
+    const { version } = await openedNote(library, 'Gedanken.md');
 
-    expect(await library.saveNote(bookId, 'Gedanken.md', '# Zeit\n\nWie lange?')).toEqual({
+    expect(await library.saveNote(bookId, 'Gedanken.md', '# Zeit\n\nWie lange?', version)).toEqual({
       status: 'saved',
+      version: expect.any(String) as string,
     });
 
-    expect(await library.openNote(bookId, 'Gedanken.md')).toEqual({
-      status: 'opened',
-      content: '# Zeit\n\nWie lange?',
-    });
+    expect((await openedNote(library, 'Gedanken.md')).content).toBe('# Zeit\n\nWie lange?');
     expect(await readFile(join(noteFolder, 'Gedanken.md'), 'utf8')).toBe('# Zeit\n\nWie lange?');
   });
 
   it('a note removed outside Alexandria is not found, and saving never creates it again', async () => {
     const { library, noteFolder } = await machineWithBook();
     await library.createNote(bookId, '', 'Gedanken');
+    const { version } = await openedNote(library, 'Gedanken.md');
     await rm(join(noteFolder, 'Gedanken.md'));
 
     expect(await library.openNote(bookId, 'Gedanken.md')).toEqual({ status: 'notFound' });
-    expect(await library.saveNote(bookId, 'Gedanken.md', 'Text')).toEqual({
+    expect(await library.saveNote(bookId, 'Gedanken.md', 'Text', version)).toEqual({
       status: 'notFound',
     });
     expect(await readdir(noteFolder)).toEqual(['.alexandria-book']);
@@ -234,12 +241,73 @@ describe('notes', () => {
     const { library, noteFolder } = await machineWithBook();
     await writeFile(join(noteFolder, 'Karte.png'), 'png');
 
-    await expect(library.saveNote(bookId, '.alexandria-book', 'x')).rejects.toThrow();
-    await expect(library.saveNote(bookId, 'Karte.png', 'x')).rejects.toThrow();
+    await expect(library.saveNote(bookId, '.alexandria-book', 'x', 'v')).rejects.toThrow();
+    await expect(library.saveNote(bookId, 'Karte.png', 'x', 'v')).rejects.toThrow();
     await expect(library.openNote(bookId, '../../.alexandria/books')).rejects.toThrow();
-    await expect(library.saveNote(bookId, '../Anderes Buch.md', 'x')).rejects.toThrow();
+    await expect(library.saveNote(bookId, '../Anderes Buch.md', 'x', 'v')).rejects.toThrow();
     expect(await readFile(join(noteFolder, '.alexandria-book'), 'utf8')).toBe(`${bookId}\n`);
     expect(await readFile(join(noteFolder, 'Karte.png'), 'utf8')).toBe('png');
+  });
+});
+
+describe('note version', () => {
+  it('saving with the version that was read writes the note and gives the new version for the next save', async () => {
+    const { library, noteFolder } = await machineWithBook();
+    await library.createNote(bookId, '', 'Gedanken');
+    const opened = await openedNote(library, 'Gedanken.md');
+
+    const first = await library.saveNote(bookId, 'Gedanken.md', 'Erste Fassung', opened.version);
+    if (first.status !== 'saved') throw new Error('The first save failed.');
+    const second = await library.saveNote(bookId, 'Gedanken.md', 'Zweite Fassung', first.version);
+
+    expect(second.status).toBe('saved');
+    expect(first.version).not.toBe(opened.version);
+    expect(await readFile(join(noteFolder, 'Gedanken.md'), 'utf8')).toBe('Zweite Fassung');
+    expect(await openedNote(library, 'Gedanken.md')).toEqual({
+      status: 'opened',
+      content: 'Zweite Fassung',
+      version: second.status === 'saved' ? second.version : undefined,
+    });
+  });
+
+  it('saving with an outdated version writes nothing and reports a conflict with the content and version of the file', async () => {
+    const { library, noteFolder } = await machineWithBook();
+    await library.createNote(bookId, '', 'Gedanken');
+    const { version } = await openedNote(library, 'Gedanken.md');
+    await writeFile(join(noteFolder, 'Gedanken.md'), 'Vom anderen Rechner');
+
+    const saving = await library.saveNote(bookId, 'Gedanken.md', 'Meine Fassung', version);
+
+    expect(saving).toEqual({
+      status: 'conflict',
+      content: 'Vom anderen Rechner',
+      version: (await openedNote(library, 'Gedanken.md')).version,
+    });
+    expect(await readFile(join(noteFolder, 'Gedanken.md'), 'utf8')).toBe('Vom anderen Rechner');
+  });
+
+  it('saving with the version of the file reported in a conflict overwrites the file with the own version', async () => {
+    const { library, noteFolder } = await machineWithBook();
+    await library.createNote(bookId, '', 'Gedanken');
+    const { version } = await openedNote(library, 'Gedanken.md');
+    await writeFile(join(noteFolder, 'Gedanken.md'), 'Vom anderen Rechner');
+    const conflict = await library.saveNote(bookId, 'Gedanken.md', 'Meine Fassung', version);
+    if (conflict.status !== 'conflict') throw new Error('No conflict was reported.');
+
+    const saving = await library.saveNote(bookId, 'Gedanken.md', 'Meine Fassung', conflict.version);
+
+    expect(saving.status).toBe('saved');
+    expect(await readFile(join(noteFolder, 'Gedanken.md'), 'utf8')).toBe('Meine Fassung');
+  });
+
+  it('is the same for the same content, so a note written back unchanged is no conflict', async () => {
+    const { library, noteFolder } = await machineWithBook();
+    await library.createNote(bookId, '', 'Gedanken');
+    const { version } = await openedNote(library, 'Gedanken.md');
+    await writeFile(join(noteFolder, 'Gedanken.md'), 'Kurz anders');
+    await writeFile(join(noteFolder, 'Gedanken.md'), '');
+
+    expect((await library.saveNote(bookId, 'Gedanken.md', 'Meins', version)).status).toBe('saved');
   });
 });
 
@@ -269,18 +337,15 @@ describe('last open note', () => {
   it('is kept relative to the note folder, so it is found after the reader renamed and moved the note folder', async () => {
     const { library, libraryPath, noteFolder } = await machineWithBook();
     await library.createNote(bookId, '', 'Gedanken');
-    await library.saveNote(bookId, 'Gedanken.md', 'Wie lange?');
-    await library.openNote(bookId, 'Gedanken.md');
+    const { version } = await openedNote(library, 'Gedanken.md');
+    await library.saveNote(bookId, 'Gedanken.md', 'Wie lange?', version);
 
     await mkdir(join(libraryPath, 'notes', 'Romane'));
     await rename(noteFolder, join(libraryPath, 'notes', 'Romane', 'Zauberberg'));
 
     const note = await lastOpenNote(library);
     expect(note).toBe('Gedanken.md');
-    expect(await library.openNote(bookId, note ?? '')).toEqual({
-      status: 'opened',
-      content: 'Wie lange?',
-    });
+    expect((await openedNote(library, note ?? '')).content).toBe('Wie lange?');
   });
 
   it('is not changed by a note that cannot be found', async () => {

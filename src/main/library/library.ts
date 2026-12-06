@@ -5,22 +5,26 @@ import type {
   BookSummary,
   ExistingLibraryOpening,
   NewLibraryCreation,
+  NoteFolderChange,
   NoteOpening,
   NotePath,
   NoteSaving,
   NoteTreeCreation,
   NoteTreeEntry,
+  NoteVersion,
   ReadingProgress,
   SavedLibraryOpening,
 } from '../../shared/api';
 import { readAllBookData, readBookData, writeBookData, type BookData } from './book-data';
 import { fingerprintOf, newBookId } from './book-id';
 import { readEpubMetadata } from './epub';
+import { watchFolder } from './folder-watch';
 import { createLibraryFolders, isLibraryFolder } from './library-folder';
 import { hasLocalCopy, localCopyPath, saveLocalCopy } from './local-copies';
 import { readMachineSettings, updateMachineSettings } from './machine-settings';
 import { createNoteFolder, findNoteFolder, isNoteFolderOf } from './note-folders';
 import * as notes from './notes';
+import { oneAfterTheOther } from './one-after-the-other';
 import { throttledProgressSaving } from './reading-progress';
 
 /** The time, and timers. */
@@ -95,19 +99,45 @@ export interface Library {
   createNote(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
   /** Creates an empty subfolder in a folder of the note tree. */
   createNoteSubfolder(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
-  /** Reads a note and remembers it as the book's last open note. */
+  /**
+   * Reads a note and remembers it as the book's last open note. It is the book's open note from
+   * now on: watching the note folder reports its changes.
+   */
   openNote(bookId: string, note: NotePath): Promise<NoteOpening>;
-  /** Writes the content of a note. Never creates a note that is gone. */
-  saveNote(bookId: string, note: NotePath, content: string): Promise<NoteSaving>;
+  /**
+   * Writes the content of a note if its file still is the expected version; otherwise writes
+   * nothing and reports a conflict. Never creates a note that is gone.
+   */
+  saveNote(
+    bookId: string,
+    note: NotePath,
+    content: string,
+    expectedVersion: NoteVersion,
+  ): Promise<NoteSaving>;
+  /**
+   * Watches the note folder of a book, wherever the reader moves it, and reports changes made
+   * outside Alexandria, bundled: that the note tree changed, and whether the book's open note
+   * changed or went. Alexandria's own saving is not reported. Returns a function that stops it.
+   */
+  watchNoteFolder(
+    bookId: string,
+    onChange: (change: NoteFolderChange) => void,
+  ): Promise<() => void>;
 }
 
 export function createLibrary(dependencies: LibraryDependencies): Library {
   const { appDataPath, clock } = dependencies;
   let openedLibraryPath: string | undefined;
   // One change of a book data file after the other, so that no change gets lost.
-  let bookDataUpdates = Promise.resolve();
+  const bookDataUpdate = oneAfterTheOther();
   // Where the note folders of books were last found, by book ID.
   const noteFolders = new Map<string, string>();
+  // The open note of each book, by book ID, and the version Alexandria last read or wrote of it.
+  // A different version on disk was made outside Alexandria.
+  const openNotes = new Map<string, { note: NotePath; version: NoteVersion }>();
+  // Saving the open note and checking it for changes outside, one after the other: otherwise a
+  // check could see Alexandria's own save before it learned the new version.
+  const noteAccess = oneAfterTheOther();
   const progressSaving = throttledProgressSaving(clock, async (bookId, readingProgress) => {
     await updateBookData(await openLibraryPath(), bookId, (book) => ({
       ...book,
@@ -119,6 +149,7 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     if (remember) await updateMachineSettings(appDataPath, { libraryPath });
     openedLibraryPath = libraryPath;
     noteFolders.clear();
+    openNotes.clear();
   }
 
   async function openLibraryPath(): Promise<string> {
@@ -139,18 +170,13 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     bookId: string,
     change: (book: BookData) => BookData,
   ): Promise<BookData | undefined> {
-    const update = bookDataUpdates.then(async () => {
+    return bookDataUpdate(async () => {
       const book = await readBookData(libraryPath, bookId);
       if (book === undefined) return undefined;
       const changed = change(book);
       await writeBookData(libraryPath, changed);
       return changed;
     });
-    bookDataUpdates = update.then(
-      () => undefined,
-      () => undefined,
-    );
-    return update;
   }
 
   /**
@@ -169,6 +195,24 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       (await createNoteFolder(libraryPath, bookId, book.title));
     noteFolders.set(bookId, folder);
     return folder;
+  }
+
+  /** How the open note of a book changed outside Alexandria, if it did. */
+  async function outsideChangeOfOpenNote(
+    bookId: string,
+    noteFolder: string,
+  ): Promise<NoteFolderChange | undefined> {
+    const open = openNotes.get(bookId);
+    if (open === undefined) return undefined;
+    const { note } = open;
+    const current = await notes.readNote(noteFolder, note);
+    if (current === undefined) {
+      openNotes.delete(bookId);
+      return { kind: 'noteRemovedOutside', bookId, note };
+    }
+    if (current.version === open.version) return undefined;
+    openNotes.set(bookId, { note, version: current.version });
+    return { kind: 'noteChangedOutside', bookId, note, ...current };
   }
 
   async function summaryOf(book: BookData): Promise<BookSummary> {
@@ -283,19 +327,71 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       notes.createNoteSubfolder(await noteFolderOf(bookId), folder, name),
 
     async openNote(bookId, note) {
-      const content = await notes.readNote(await noteFolderOf(bookId), note);
-      if (content === undefined) return { status: 'notFound' };
+      const read = await noteAccess(async () => {
+        const opened = await notes.readNote(await noteFolderOf(bookId), note);
+        if (opened !== undefined) openNotes.set(bookId, { note, version: opened.version });
+        return opened;
+      });
+      if (read === undefined) return { status: 'notFound' };
       // Written only when it changes, so that switching back and forth touches no synced file.
       const libraryPath = await openLibraryPath();
       if ((await readBookData(libraryPath, bookId))?.lastOpenNote !== note) {
         await updateBookData(libraryPath, bookId, (book) => ({ ...book, lastOpenNote: note }));
       }
-      return { status: 'opened', content };
+      return { status: 'opened', ...read };
     },
 
-    async saveNote(bookId, note, content) {
-      const written = await notes.writeNote(await noteFolderOf(bookId), note, content);
-      return { status: written ? 'saved' : 'notFound' };
+    saveNote: (bookId, note, content, expectedVersion) =>
+      noteAccess(async () => {
+        const saving = await notes.writeNote(
+          await noteFolderOf(bookId),
+          note,
+          content,
+          expectedVersion,
+        );
+        if (openNotes.get(bookId)?.note === note) {
+          // A conflict gives the reader the file's version: it is no news to them any more.
+          if (saving.status === 'notFound') openNotes.delete(bookId);
+          else openNotes.set(bookId, { note, version: saving.version });
+        }
+        return saving;
+      }),
+
+    async watchNoteFolder(bookId, onChange) {
+      let watching = true;
+      let watchedFolder = await noteFolderOf(bookId);
+      let stopWatchingFolder = watchFolder(watchedFolder, changed);
+
+      // Reports a bundle of changes as a whole: first how the open note changed, then the tree.
+      function changed() {
+        if (!watching) return;
+        noteAccess(async () => {
+          // The reader may have moved or deleted the whole note folder.
+          const noteFolder = await noteFolderOf(bookId);
+          if (watching && noteFolder !== watchedFolder) {
+            stopWatchingFolder();
+            watchedFolder = noteFolder;
+            stopWatchingFolder = watchFolder(noteFolder, changed);
+          }
+          return outsideChangeOfOpenNote(bookId, noteFolder);
+        })
+          .then(
+            (change) => {
+              if (watching && change !== undefined) onChange(change);
+            },
+            (error: unknown) => {
+              console.error(`Checking the notes of ${bookId} failed:`, error);
+            },
+          )
+          .finally(() => {
+            if (watching) onChange({ kind: 'noteTreeChanged', bookId });
+          });
+      }
+
+      return () => {
+        watching = false;
+        stopWatchingFolder();
+      };
     },
   };
 }

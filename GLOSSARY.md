@@ -68,6 +68,11 @@ Der Teil der Leseansicht rechts neben dem Buchtext, mit dem **Notizbaum** des **
 _Code_: `workspace`
 _Avoid_: Seitenleiste, Panel
 
+**Fassungskennung**:
+Ein Hash über den Inhalt einer **Notiz**, wie er in ihrer Datei steht. Alexandria schreibt eine **Notiz** nur, wenn die Datei noch die Fassung hat, von der die Eingaben ausgingen; sonst ist es ein Konflikt, und der Nutzer entscheidet, welche Fassung gilt.
+_Code_: `NoteVersion`
+_Avoid_: Revision, Prüfsumme, Fingerabdruck
+
 **Textreferenz** _(noch nicht konzipiert, nach dem MVP)_:
 Ein Verweis aus einer **Notiz** auf genau eine Stelle in einem **Buch**.
 _Code_: `textReference`

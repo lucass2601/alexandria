@@ -1,9 +1,16 @@
 // The notes in a note folder: its tree of subfolders and Markdown files, and creating, reading
 // and writing them. Only subfolders and `.md` files are part of the tree; entries starting with a
 // dot (like the identity file) and all other files belong to the reader and are never touched.
-import { mkdir, readdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { isAbsolute, join, relative } from 'node:path';
-import type { NotePath, NoteTreeCreation, NoteTreeEntry } from '../../shared/api';
+import type {
+  NotePath,
+  NoteSaving,
+  NoteTreeCreation,
+  NoteTreeEntry,
+  NoteVersion,
+} from '../../shared/api';
 import { isPortableName, isSameName } from './file-names';
 import { isFileNotFound, writeFileAtomically } from './files';
 
@@ -99,36 +106,59 @@ async function createEntry(
   return { status: 'created', path: joinNotePath(folder, name) };
 }
 
-/** The content of a note, or `undefined` if it is gone. */
-export async function readNote(noteFolder: string, note: NotePath): Promise<string | undefined> {
-  try {
-    return await readFile(notePathIn(noteFolder, note), 'utf8');
-  } catch (error) {
-    if (isFileNotFound(error)) return undefined;
-    throw error;
-  }
+/** A note as it is in its file. */
+export interface NoteContent {
+  content: string;
+  version: NoteVersion;
 }
 
-/** Writes a note. Returns `false`, without writing, if the note is gone. */
+/** The content and version of a note, or `undefined` if it is gone. */
+export async function readNote(
+  noteFolder: string,
+  note: NotePath,
+): Promise<NoteContent | undefined> {
+  let bytes: Buffer;
+  try {
+    bytes = await readFile(notePathIn(noteFolder, note));
+  } catch (error) {
+    if (isNoFile(error)) return undefined;
+    throw error;
+  }
+  return { content: bytes.toString('utf8'), version: versionOf(bytes) };
+}
+
+/**
+ * Writes a note if its file still is the expected version. Writes nothing if the note was changed
+ * outside Alexandria since (conflict), or if it is gone.
+ */
 export async function writeNote(
   noteFolder: string,
   note: NotePath,
   content: string,
-): Promise<boolean> {
-  const path = notePathIn(noteFolder, note);
+  expectedVersion: NoteVersion,
+): Promise<NoteSaving> {
+  const current = await readNote(noteFolder, note);
   // A note deleted or moved outside Alexandria is never created again by saving.
-  if (!(await isFile(path))) return false;
-  await writeFileAtomically(path, content);
-  return true;
+  if (current === undefined) return { status: 'notFound' };
+  if (current.version !== expectedVersion) return { status: 'conflict', ...current };
+  const bytes = Buffer.from(content, 'utf8');
+  await writeFileAtomically(notePathIn(noteFolder, note), bytes);
+  return { status: 'saved', version: versionOf(bytes) };
 }
 
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile();
-  } catch (error) {
-    if (isFileNotFound(error)) return false;
-    throw error;
-  }
+/** The version of a note's content: a hash of its bytes, the same for the same content. */
+function versionOf(bytes: Uint8Array): NoteVersion {
+  return createHash('sha256').update(bytes).digest('hex');
+}
+
+/** Whether reading a file failed because there is no file at that path (also: a folder). */
+function isNoFile(error: unknown): boolean {
+  return (
+    isFileNotFound(error) ||
+    (error instanceof Error &&
+      'code' in error &&
+      (error.code === 'EISDIR' || error.code === 'ENOTDIR'))
+  );
 }
 
 /** The file of a note in the note folder. Fails for anything that is not a note of the tree. */

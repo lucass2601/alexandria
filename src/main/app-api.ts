@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import type { AlexandriaApi } from '../shared/api';
+import type { AlexandriaApi, NoteFolderChange } from '../shared/api';
 import type { Library } from './library/library';
+import { oneAfterTheOther } from './library/one-after-the-other';
 
 /** The system dialogs the app needs. Each resolves to `undefined` if the reader cancels. */
 export interface SystemDialogs {
@@ -10,8 +11,27 @@ export interface SystemDialogs {
   chooseBookFile(): Promise<string | undefined>;
 }
 
+/** What the main process tells the renderer beside the answers to its calls. */
+export interface RendererEvents {
+  noteFolderChanged(change: NoteFolderChange): void;
+}
+
 /** The API the renderer sees: the library module plus the system dialogs it needs. */
-export function createAppApi(library: Library, dialogs: SystemDialogs): AlexandriaApi {
+export function createAppApi(
+  library: Library,
+  dialogs: SystemDialogs,
+  events: RendererEvents,
+): AlexandriaApi {
+  // The window watches one note folder at a time: that of the book it shows.
+  let stopWatching: (() => void) | undefined;
+  // Starting and stopping one after the other, so that a stop never overtakes the start before it.
+  const watchingChange = oneAfterTheOther();
+
+  function stopWatchingNow(): void {
+    stopWatching?.();
+    stopWatching = undefined;
+  }
+
   return {
     openSavedLibrary: () => library.openSavedLibrary(),
 
@@ -55,6 +75,21 @@ export function createAppApi(library: Library, dialogs: SystemDialogs): Alexandr
     createNoteSubfolder: (bookId, folder, name) =>
       library.createNoteSubfolder(bookId, folder, name),
     openNote: (bookId, note) => library.openNote(bookId, note),
-    saveNote: (bookId, note, content) => library.saveNote(bookId, note, content),
+    saveNote: (bookId, note, content, expectedVersion) =>
+      library.saveNote(bookId, note, content, expectedVersion),
+
+    watchNoteFolder: (bookId) =>
+      watchingChange(async () => {
+        stopWatchingNow();
+        stopWatching = await library.watchNoteFolder(bookId, (change) => {
+          events.noteFolderChanged(change);
+        });
+      }),
+
+    stopWatchingNoteFolder: () =>
+      watchingChange(() => {
+        stopWatchingNow();
+        return Promise.resolve();
+      }),
   };
 }

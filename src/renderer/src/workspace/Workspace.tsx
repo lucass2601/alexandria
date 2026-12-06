@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotePath, NoteTreeCreation, NoteTreeEntry } from '../../../shared/api';
+import { ConflictDialog } from './ConflictDialog';
 import { NoteTree, type NewEntryKind } from './NoteTree';
 import { useOpenNote } from './use-open-note';
 
@@ -16,10 +17,12 @@ const nameTakenNotice = 'Diesen Namen gibt es hier schon.';
 
 /**
  * The workspace beside the book text (ADR 0007): the note tree of the book and an editor for
- * Markdown source. The reader never has to think of saving.
+ * Markdown source. The reader never has to think of saving, and sees changes made in the note
+ * folder outside Alexandria at once.
  */
 export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
-  const { note, open, edit } = useOpenNote(bookId, onFailure);
+  const { content, open, edit, loadFileVersion, keepOwnVersion } = useOpenNote(bookId, onFailure);
+  const note = content?.status === 'removed' ? undefined : content;
   const [tree, setTree] = useState<NoteTreeEntry[]>([]);
   const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<NotePath>>(new Set());
   const [selectedFolder, setSelectedFolder] = useState(() => folderOf(lastOpenNote ?? ''));
@@ -30,8 +33,25 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
   const focusEditorFor = useRef<NotePath>(undefined);
 
   const reloadTree = useCallback(async () => {
-    setTree(await window.alexandria.readNoteTree(bookId));
+    const entries = await window.alexandria.readNoteTree(bookId);
+    setTree(entries);
+    // New entries cannot go into a folder that was removed outside Alexandria.
+    setSelectedFolder((folder) => (hasFolder(entries, folder) ? folder : ''));
   }, [bookId]);
+
+  // The tree follows the note folder: no need for the reader to refresh anything.
+  useEffect(() => {
+    const unregister = window.alexandria.onNoteFolderChange((change) => {
+      if (change.bookId === bookId && change.kind === 'noteTreeChanged') {
+        reloadTree().catch(onFailure);
+      }
+    });
+    window.alexandria.watchNoteFolder(bookId).catch(onFailure);
+    return () => {
+      unregister();
+      window.alexandria.stopWatchingNoteFolder().catch(onFailure);
+    };
+  }, [bookId, reloadTree, onFailure]);
 
   useEffect(() => {
     let current = true;
@@ -137,7 +157,19 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
       />
       <div className="note-editor">
         {note === undefined ? (
-          <p className="no-note">Noch keine Notiz – lege links eine an</p>
+          <>
+            <p className="no-note">Noch keine Notiz – lege links eine an</p>
+            {content?.status === 'removed' && (
+              // The note went outside Alexandria; the reader can still copy what they typed.
+              <textarea
+                className="editor"
+                aria-label="Notiz"
+                spellCheck={false}
+                readOnly
+                value={content.content}
+              />
+            )}
+          </>
         ) : (
           <>
             <p className="note-name small mute">{note.path}</p>
@@ -152,8 +184,15 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
               }}
             />
             <p className="save-status small mute" role="status" aria-label="Speicherstand">
-              {note.saved ? 'gespeichert' : ''}
+              {note.status === 'saved' ? 'gespeichert' : ''}
             </p>
+            {note.status === 'conflict' && (
+              <ConflictDialog
+                noteName={nameOf(note.path)}
+                onLoadFileVersion={loadFileVersion}
+                onKeepOwnVersion={keepOwnVersion}
+              />
+            )}
           </>
         )}
       </div>
@@ -165,4 +204,20 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
 function folderOf(path: NotePath): NotePath {
   const end = path.lastIndexOf('/');
   return end === -1 ? '' : path.slice(0, end);
+}
+
+/** The name of a note or subfolder, the last part of its path. */
+function nameOf(path: NotePath): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/** Whether the tree has the folder; the note folder itself (`''`) it always has. */
+function hasFolder(entries: NoteTreeEntry[], folder: NotePath): boolean {
+  return (
+    folder === '' ||
+    entries.some(
+      (entry) =>
+        entry.kind === 'folder' && (entry.path === folder || hasFolder(entry.entries, folder)),
+    )
+  );
 }

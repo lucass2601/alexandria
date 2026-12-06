@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, shell } from 'electron';
+import { noteFolderChangedChannel } from '../shared/api';
 import { createAppApi } from './app-api';
 import { saveBeforeClosing } from './closing';
 import { systemDialogs } from './dialogs';
@@ -79,6 +80,11 @@ void app.whenReady().then(() => {
     createAppApi(
       library,
       systemDialogs(() => mainWindow),
+      {
+        noteFolderChanged: (change) => {
+          mainWindow?.webContents.send(noteFolderChangedChannel, change);
+        },
+      },
     ),
   );
   installApplicationMenu();

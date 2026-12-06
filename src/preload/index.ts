@@ -3,9 +3,11 @@ import {
   alexandriaApiMethods,
   apiChannel,
   closeRequestedChannel,
+  noteFolderChangedChannel,
   readyToCloseChannel,
   type AlexandriaApi,
   type AlexandriaEvents,
+  type NoteFolderChange,
 } from '../shared/api';
 
 // Hands each API method one-to-one to the main process. The renderer sees `window.alexandria`.
@@ -31,6 +33,16 @@ const events: AlexandriaEvents = {
     workBeforeClose.add(work);
     return () => {
       workBeforeClose.delete(work);
+    };
+  },
+
+  onNoteFolderChange(listener) {
+    function onChange(_event: unknown, change: NoteFolderChange) {
+      listener(change);
+    }
+    ipcRenderer.on(noteFolderChangedChannel, onChange);
+    return () => {
+      ipcRenderer.removeListener(noteFolderChangedChannel, onChange);
     };
   },
 };

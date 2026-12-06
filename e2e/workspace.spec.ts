@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { writeEpub, type TestEpub } from '../test-support/epub';
@@ -56,8 +56,36 @@ async function createNote(window: Page, name: string): Promise<void> {
   await window.getByRole('textbox', { name: 'Name der neuen Notiz' }).press('Enter');
 }
 
+function notePath(libraryPath: string, ...names: string[]): string {
+  return join(libraryPath, 'notes', 'Die Verwandlung', ...names);
+}
+
 function noteFile(libraryPath: string, ...names: string[]): Promise<string> {
-  return readFile(join(libraryPath, 'notes', 'Die Verwandlung', ...names), 'utf8');
+  return readFile(notePath(libraryPath, ...names), 'utf8');
+}
+
+/** Changes a note as another program or the sync client would. */
+function changeOutside(libraryPath: string, name: string, content: string): Promise<void> {
+  return writeFile(notePath(libraryPath, name), content);
+}
+
+function conflictDialog(window: Page) {
+  return window.getByRole('dialog', { name: 'Notiz von außen geändert' });
+}
+
+/** Lets more than the saving delay of about a second pass. */
+function afterSavingDelay(window: Page): Promise<void> {
+  return window.waitForTimeout(1500);
+}
+
+/** Reads a book with the note `Gedanken.md` open, saved with the given content. */
+async function readBookWithSavedNote(libraryPath: string, content: string) {
+  const reading = await readBook(await temporaryFolder(), libraryPath);
+  await createNote(reading.window, 'Gedanken');
+  await expect(editor(reading.window)).toBeFocused();
+  await editor(reading.window).fill(content);
+  await expect(saveStatus(reading.window)).toHaveText('gespeichert');
+  return reading;
 }
 
 test('a new note is named in the note tree, opens in the editor and is saved about a second after the last input', async () => {
@@ -131,4 +159,96 @@ test('subfolders: a new entry goes into the selected folder, folders open and cl
   await window.getByRole('textbox', { name: 'Name der neuen Notiz' }).press('Enter');
   await expect(window.getByText('Dieser Name geht nicht')).toBeVisible();
   await app.close();
+});
+
+test.describe('changes outside Alexandria', () => {
+  test('the note tree updates by itself when notes are created, renamed or deleted in the file explorer', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBook(await temporaryFolder(), libraryPath);
+    const tree = noteTree(window);
+
+    await changeOutside(libraryPath, 'Zitate.md', '');
+    await expect(tree.getByRole('button', { name: 'Zitate' })).toBeVisible();
+    await rename(notePath(libraryPath, 'Zitate.md'), notePath(libraryPath, 'Sprüche.md'));
+    await expect(tree.getByRole('button', { name: 'Sprüche' })).toBeVisible();
+    await expect(tree.getByRole('button', { name: 'Zitate' })).toHaveCount(0);
+    await rm(notePath(libraryPath, 'Sprüche.md'));
+    await expect(tree.getByRole('button', { name: 'Sprüche' })).toHaveCount(0);
+    await app.close();
+  });
+
+  test('without unsaved input, the open note changed outside is reloaded silently', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBookWithSavedNote(libraryPath, 'Meine Gedanken');
+
+    await changeOutside(libraryPath, 'Gedanken.md', 'Vom anderen Rechner');
+
+    await expect(editor(window)).toHaveValue('Vom anderen Rechner');
+    await expect(saveStatus(window)).toHaveText('gespeichert');
+    await expect(conflictDialog(window)).toHaveCount(0);
+    await app.close();
+  });
+
+  test('with unsaved input, the reader is asked which version counts, nothing is saved until then, and keeping their own overwrites the file', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBookWithSavedNote(libraryPath, 'Erste Fassung');
+
+    await editor(window).fill('Meine Fassung');
+    await changeOutside(libraryPath, 'Gedanken.md', 'Vom anderen Rechner');
+
+    await expect(conflictDialog(window)).toBeVisible();
+    await afterSavingDelay(window);
+    expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Vom anderen Rechner');
+    await expect(editor(window)).toHaveValue('Meine Fassung');
+
+    await conflictDialog(window).getByRole('button', { name: 'Meine Fassung behalten' }).click();
+
+    await expect(conflictDialog(window)).toHaveCount(0);
+    await expect(saveStatus(window)).toHaveText('gespeichert');
+    expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Meine Fassung');
+    await app.close();
+  });
+
+  test('with unsaved input, loading the file version shows the note as it is in the file', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBookWithSavedNote(libraryPath, 'Erste Fassung');
+
+    await editor(window).fill('Meine Fassung');
+    await changeOutside(libraryPath, 'Gedanken.md', 'Vom anderen Rechner');
+    await conflictDialog(window).getByRole('button', { name: 'Datei-Fassung laden' }).click();
+
+    await expect(conflictDialog(window)).toHaveCount(0);
+    await expect(editor(window)).toHaveValue('Vom anderen Rechner');
+    await expect(saveStatus(window)).toHaveText('gespeichert');
+    await afterSavingDelay(window);
+    expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Vom anderen Rechner');
+    await app.close();
+  });
+
+  test('closing the app while the reader has not decided does not write the note', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBookWithSavedNote(libraryPath, 'Erste Fassung');
+
+    await editor(window).fill('Meine Fassung');
+    await changeOutside(libraryPath, 'Gedanken.md', 'Vom anderen Rechner');
+    await expect(conflictDialog(window)).toBeVisible();
+    await app.close();
+
+    expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Vom anderen Rechner');
+  });
+
+  test('the open note deleted outside: the hint appears, unsaved input stays visible, and the file is not created again', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBookWithSavedNote(libraryPath, 'Erste Fassung');
+
+    await editor(window).fill('Noch nicht gespeichert');
+    await rm(notePath(libraryPath, 'Gedanken.md'));
+
+    await expect(window.getByText('Noch keine Notiz – lege links eine an')).toBeVisible();
+    await expect(editor(window)).toHaveValue('Noch nicht gespeichert');
+    await expect(noteTree(window).getByRole('button', { name: 'Gedanken' })).toHaveCount(0);
+    await afterSavingDelay(window);
+    await app.close();
+    await expect(noteFile(libraryPath, 'Gedanken.md')).rejects.toThrow();
+  });
 });
