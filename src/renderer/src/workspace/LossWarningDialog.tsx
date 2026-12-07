@@ -8,6 +8,7 @@ const goOnAnywayLabel: Record<LeavingAction, string> = {
   leaveReadingView: 'Trotzdem verlassen',
   openOtherNote: 'Trotzdem öffnen',
   renameEntry: 'Trotzdem umbenennen',
+  moveEntry: 'Trotzdem verschieben',
   deleteEntry: 'Trotzdem löschen',
 };
 

@@ -1,6 +1,13 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import type { NotePath, NoteTreeEntry, NoteTreeTarget } from '../../../shared/api';
-import { withoutNoteExtension } from '../../../shared/note-tree-names';
+import { folderOf, isInEntry, withoutNoteExtension } from '../../../shared/note-tree-names';
 import type { EntryKind } from './entry-name-notices';
 
 /** A new entry the reader is naming in the tree. */
@@ -15,6 +22,9 @@ export interface RenamedEntry {
   kind: EntryKind;
   path: NotePath;
 }
+
+/** A note or subfolder the reader drags to another folder of the tree. */
+export type MovedEntry = Exclude<NoteTreeTarget, { kind: 'noteFolder' }>;
 
 /** How the reader names an entry in the tree: a new one, or one they rename. */
 export interface Naming {
@@ -52,17 +62,33 @@ interface Props {
   onRenameSelected: () => void;
   /** The reader pressed Entf (macOS: also Cmd+Backspace) to delete the selected entry. */
   onDeleteSelected: () => void;
+  /** The reader dropped an entry they dragged into a folder of the tree; `''`: to the top. */
+  onMove: (entry: MovedEntry, folder: NotePath) => void;
+  /** The reader held a dragged entry over a collapsed folder for a moment: it opens. */
+  onOpenFolder: (folder: NotePath) => void;
+  /** A notice about what the reader did in the tree, e.g. why an entry was not moved. */
+  notice: string | undefined;
 }
+
+/** How long a dragged entry hovers over a collapsed folder before it opens. */
+const folderOpeningMilliseconds = 500;
+
+/**
+ * Marks a drag as one of an entry of the tree. Files dragged in from the file explorer of the
+ * system do not have it, and the editor does not take it as text.
+ */
+const entryDragType = 'application/x-alexandria-note-tree-entry';
 
 const noteFolder: NoteTreeTarget = { kind: 'noteFolder' };
 
 /**
  * The note tree of a book, like the file explorer of VS Code: its subfolders, which open and
  * close, and its notes. The entry clicked last is selected; new notes and subfolders are named,
- * and entries renamed, right in the tree.
+ * and entries renamed, right in the tree, and entries move into other folders by dragging.
  */
 export function NoteTree(props: Props) {
   const { entries, onClick, onRightClick, onNewEntry, onRenameSelected, onDeleteSelected } = props;
+  const dragAndDrop = useDragAndDrop(props);
 
   function clickOnFreeArea(event: MouseEvent) {
     if (event.target === event.currentTarget) onClick(noteFolder);
@@ -70,9 +96,12 @@ export function NoteTree(props: Props) {
 
   return (
     <nav
-      className="note-tree"
+      className={dragAndDrop.dropFolder === '' ? 'note-tree drop-target' : 'note-tree'}
       aria-label="Notizen"
       onClick={clickOnFreeArea}
+      // The free area and the top of the tree stand for the note folder itself.
+      {...dragAndDrop.dropZone('')}
+      onDragLeave={dragAndDrop.leaveTree}
       onContextMenu={(event) => {
         // The field for a name keeps the menu for editing text.
         if (event.target instanceof HTMLInputElement) return;
@@ -93,7 +122,11 @@ export function NoteTree(props: Props) {
         }
       }}
     >
-      <NoteTreeList {...props} folder="" entries={entries} />
+      <NoteTreeList {...props} folder="" entries={entries} dragAndDrop={dragAndDrop} />
+      {/* Always there, so that screen readers announce each notice. */}
+      <p className="note-tree-notice" role="status">
+        {props.notice}
+      </p>
       <div className="note-tree-actions" onClick={clickOnFreeArea}>
         <button
           className="small"
@@ -126,9 +159,110 @@ function isDeleteShortcut(event: KeyboardEvent): boolean {
   return event.key === 'Backspace' && event.metaKey && !event.altKey && !event.ctrlKey;
 }
 
-function NoteTreeList(props: Props & { folder: NotePath }) {
-  const { entries, folder, openNote, selected, collapsedFolders, newEntry, renamedEntry, naming } =
-    props;
+/** Dragging entries of the tree and dropping them into its folders. */
+interface DragAndDrop {
+  /** The folder a dragged entry would go into if the reader dropped it now. */
+  dropFolder: NotePath | undefined;
+  /** What makes an entry draggable. */
+  draggable: (entry: MovedEntry) => {
+    draggable: true;
+    onDragStart: (event: DragEvent) => void;
+    onDragEnd: () => void;
+  };
+  /** What takes a dragged entry into the folder when dropped on an element. */
+  dropZone: (folder: NotePath) => {
+    onDragOver: (event: DragEvent) => void;
+    onDrop: (event: DragEvent) => void;
+  };
+  /** The pointer left an element of the tree; whether it left the tree, the event tells. */
+  leaveTree: (event: DragEvent) => void;
+}
+
+/**
+ * Moving entries by dragging them, as in VS Code: over a folder or an entry in it, the folder is
+ * the target and is highlighted; over the free area, the note folder itself. A collapsed folder
+ * opens when the entry hovers over it for a moment. Only entries of this tree are taken, never
+ * files from outside, and only where they can go: not into the folder they lie in, and a folder not
+ * into itself or one of its subfolders.
+ */
+function useDragAndDrop({ collapsedFolders, onMove, onOpenFolder }: Props): DragAndDrop {
+  const [dragged, setDragged] = useState<MovedEntry>();
+  const [dropFolder, setDropFolder] = useState<NotePath>();
+
+  useEffect(() => {
+    if (dropFolder === undefined || !collapsedFolders.has(dropFolder)) return;
+    const opening = setTimeout(() => {
+      onOpenFolder(dropFolder);
+    }, folderOpeningMilliseconds);
+    return () => {
+      clearTimeout(opening);
+    };
+  }, [dropFolder, collapsedFolders, onOpenFolder]);
+
+  function canGoInto(folder: NotePath): boolean {
+    return (
+      dragged !== undefined && folder !== folderOf(dragged.path) && !isInEntry(folder, dragged.path)
+    );
+  }
+
+  function endDrag() {
+    setDragged(undefined);
+    setDropFolder(undefined);
+  }
+
+  return {
+    dropFolder,
+    draggable: (entry) => ({
+      draggable: true,
+      onDragStart: (event) => {
+        event.dataTransfer.setData(entryDragType, entry.path);
+        event.dataTransfer.effectAllowed = 'move';
+        setDragged(entry);
+      },
+      onDragEnd: endDrag,
+    }),
+    dropZone: (folder) => ({
+      onDragOver: (event) => {
+        // The innermost folder under the pointer is the target.
+        event.stopPropagation();
+        if (!canGoInto(folder)) {
+          // Not prevented: the drop is refused, and the pointer shows it.
+          setDropFolder(undefined);
+          return;
+        }
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        setDropFolder(folder);
+      },
+      onDrop: (event) => {
+        event.stopPropagation();
+        event.preventDefault();
+        const entry = dragged;
+        endDrag();
+        if (entry !== undefined && canGoInto(folder)) onMove(entry, folder);
+      },
+    }),
+    leaveTree: (event) => {
+      const { relatedTarget, currentTarget } = event;
+      // Leaving one element of the tree for another is no leaving.
+      if (relatedTarget instanceof Node && currentTarget.contains(relatedTarget)) return;
+      setDropFolder(undefined);
+    },
+  };
+}
+
+function NoteTreeList(props: Props & { folder: NotePath; dragAndDrop: DragAndDrop }) {
+  const {
+    entries,
+    folder,
+    openNote,
+    selected,
+    collapsedFolders,
+    newEntry,
+    renamedEntry,
+    naming,
+    dragAndDrop,
+  } = props;
   const namingHere = newEntry?.folder === folder;
   if (entries.length === 0 && !namingHere) return null;
 
@@ -181,11 +315,16 @@ function NoteTreeList(props: Props & { folder: NotePath }) {
           );
         }
         return entry.kind === 'folder' ? (
-          <li key={entry.path}>
+          <li
+            key={entry.path}
+            className={dragAndDrop.dropFolder === entry.path ? 'drop-target' : undefined}
+            {...dragAndDrop.dropZone(entry.path)}
+          >
             <button
               className={isSelected ? 'folder selected' : 'folder'}
               aria-expanded={!collapsedFolders.has(entry.path)}
               {...entryEvents({ kind: 'folder', path: entry.path })}
+              {...dragAndDrop.draggable({ kind: 'folder', path: entry.path })}
             >
               <span className="folder-marker" aria-hidden="true">
                 {collapsedFolders.has(entry.path) ? '▸' : '▾'}
@@ -197,11 +336,12 @@ function NoteTreeList(props: Props & { folder: NotePath }) {
             )}
           </li>
         ) : (
-          <li key={entry.path}>
+          <li key={entry.path} {...dragAndDrop.dropZone(folder)}>
             <button
               className={isSelected ? 'note selected' : 'note'}
               aria-current={entry.path === openNote ? 'true' : undefined}
               {...entryEvents({ kind: 'note', path: entry.path })}
+              {...dragAndDrop.draggable({ kind: 'note', path: entry.path })}
             >
               {shownName}
               {entry.path === openNote && props.openNoteUnsaved && (

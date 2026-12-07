@@ -478,6 +478,28 @@ button:disabled {
   white-space: normal;
 }
 
+/* The folder a dragged entry would go into: the folder with everything in it, or the whole tree
+   for the note folder itself. */
+.note-tree.drop-target,
+.note-tree .drop-target {
+  background: color-mix(in srgb, var(--acc) 12%, var(--panel));
+}
+
+.note-tree .drop-target {
+  border-radius: 5px;
+}
+
+/* A notice about what the reader did in the tree, e.g. why an entry was not moved. */
+.note-tree-notice {
+  margin: 6px 2px 0;
+  color: var(--danger);
+  font-size: 12px;
+}
+
+.note-tree-notice:empty {
+  display: none;
+}
+
 .note-tree-actions {
   display: flex;
   flex-direction: column;

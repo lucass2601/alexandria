@@ -139,6 +139,7 @@ export function createAppApi(
     createNoteSubfolder: (bookId, folder, name) =>
       library.createNoteSubfolder(bookId, folder, name),
     renameNoteTreeEntry: (bookId, entry, name) => library.renameNoteTreeEntry(bookId, entry, name),
+    moveNoteTreeEntry: (bookId, entry, folder) => library.moveNoteTreeEntry(bookId, entry, folder),
     countFilesInNoteTreeFolder: (bookId, folder) =>
       library.countFilesInNoteTreeFolder(bookId, folder),
     trashNoteTreeEntry: (bookId, entry) => library.trashNoteTreeEntry(bookId, entry),

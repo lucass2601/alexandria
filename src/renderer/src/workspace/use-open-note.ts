@@ -46,10 +46,10 @@ type PendingInput = Extract<EditorContent, { status: 'unsaved' | 'saveFailed' }>
 
 /**
  * What the reader is about to do that leaves the open note behind, or takes it away from where it
- * is: renaming or deleting it or a folder it lies in. Moving will join them.
+ * is: renaming, moving or deleting it or a folder it lies in.
  */
 export type LeavingAction =
-  'closeApp' | 'leaveReadingView' | 'openOtherNote' | 'renameEntry' | 'deleteEntry';
+  'closeApp' | 'leaveReadingView' | 'openOtherNote' | 'renameEntry' | 'moveEntry' | 'deleteEntry';
 
 /** What became of an entry of the note tree the reader renamed, moved or deleted. */
 export type EntryFate =

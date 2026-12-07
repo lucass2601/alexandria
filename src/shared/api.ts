@@ -179,6 +179,20 @@ export type NoteTreeRenaming =
   /** The entry is gone, e.g. deleted or moved outside Alexandria. */
   | { status: 'notFound' };
 
+/** Result of moving a note or subfolder into another folder of the note tree. */
+export type NoteTreeMoving =
+  /**
+   * Moved; `path` is where the entry is now. The same path if it lay in that folder already, and
+   * nothing changed.
+   */
+  | { status: 'moved'; path: NotePath }
+  /** The folder already holds an entry of that name, in any letter case. Nothing changed. */
+  | { status: 'nameTaken' }
+  /** A folder cannot go into itself or into one of its subfolders. Nothing changed. */
+  | { status: 'intoItself' }
+  /** The entry or the folder is gone, e.g. deleted or moved outside Alexandria. Nothing changed. */
+  | { status: 'notFound' };
+
 /** Result of moving a note or subfolder of the note tree to the system trash. */
 export type NoteTreeTrashing =
   /** In the trash, a subfolder with everything in it. */
@@ -293,6 +307,12 @@ export interface AlexandriaApi {
    */
   renameNoteTreeEntry(bookId: string, entry: NotePath, name: string): Promise<NoteTreeRenaming>;
   /**
+   * Moves a note or subfolder, with everything in it, into another folder of the note tree; `''`
+   * is the note folder itself. Refuses a name another entry of that folder has in any letter case.
+   * The open note and the last open note follow, also when a folder they lie in is moved.
+   */
+  moveNoteTreeEntry(bookId: string, entry: NotePath, folder: NotePath): Promise<NoteTreeMoving>;
+  /**
    * The number of files in a subfolder of the note tree, in all its subfolders too, also those
    * that are no notes; hidden ones (starting with a dot) are not counted. `undefined` if the
    * folder is gone.
@@ -377,6 +397,7 @@ export const alexandriaApiMethods = [
   'createNote',
   'createNoteSubfolder',
   'renameNoteTreeEntry',
+  'moveNoteTreeEntry',
   'countFilesInNoteTreeFolder',
   'trashNoteTreeEntry',
   'openNote',

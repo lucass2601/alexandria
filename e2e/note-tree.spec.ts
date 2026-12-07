@@ -572,3 +572,225 @@ test.describe('deleting', () => {
 function noteFileIn(trashFolder: string, ...names: string[]): Promise<string> {
   return readFile(join(trashFolder, ...names), 'utf8');
 }
+
+test.describe('moving', () => {
+  /** The list item of a folder: the folder with everything in it, highlighted as a drag target. */
+  function folderItem(window: Page, name: string): Locator {
+    // The innermost item with the folder's button: the items of the folders it lies in have it too.
+    return noteTree(window)
+      .getByRole('listitem')
+      .filter({ has: window.getByRole('button', { name, exact: true }) })
+      .last();
+  }
+
+  /** The entry of that name in a folder of the tree. */
+  function entryIn(window: Page, folder: string, name: string): Locator {
+    return folderItem(window, folder).getByRole('button', { name, exact: true });
+  }
+
+  /** The background of an element; the tree highlights the target of a drag with it. */
+  function backgroundOf(element: Locator): Promise<string> {
+    return element.evaluate(backgroundColorOf);
+  }
+
+  /** Runs in the page; the e2e tests know no DOM types. */
+  function backgroundColorOf(element: unknown): string {
+    interface Element {
+      ownerDocument: {
+        defaultView: { getComputedStyle: (element: Element) => { backgroundColor: string } };
+      };
+    }
+    const shown = element as Element;
+    return shown.ownerDocument.defaultView.getComputedStyle(shown).backgroundColor;
+  }
+
+  /** Where in an element the pointer holds a dragged entry. */
+  interface Position {
+    x: number;
+    y: number;
+  }
+
+  /** Starts dragging an entry and holds it over an element, by default near its left edge. */
+  async function dragOver(
+    window: Page,
+    dragged: Locator,
+    over: Locator,
+    position: Position = { x: 20, y: 5 },
+  ): Promise<void> {
+    await dragged.hover();
+    await window.mouse.down();
+    // Two moves: the first starts the drag, the second reaches the target.
+    await over.hover({ position });
+    await over.hover({ position: { x: position.x + 2, y: position.y + 1 } });
+  }
+
+  /** Drags an entry onto an element and drops it there. */
+  async function drag(window: Page, dragged: Locator, onto: Locator): Promise<void> {
+    await dragOver(window, dragged, onto);
+    await window.mouse.up();
+  }
+
+  /** The free area of the tree, below its entries and buttons. */
+  async function freeArea(window: Page): Promise<Position> {
+    const box = await noteTree(window).boundingBox();
+    if (box === null) throw new Error('The note tree is not shown.');
+    return { x: box.width / 2, y: box.height - 12 };
+  }
+
+  test('a note is dragged into another folder, which is highlighted and opens after a moment when collapsed', async () => {
+    const { app, window, libraryPath } = await readBookWithFolders();
+    await entry(window, 'Orte').click();
+    await expect(entry(window, 'Orte')).toHaveAttribute('aria-expanded', 'false');
+    const notHighlighted = await backgroundOf(folderItem(window, 'Orte'));
+
+    await dragOver(window, entry(window, 'Gregor'), entry(window, 'Orte'));
+    await expect.poll(() => backgroundOf(folderItem(window, 'Orte'))).not.toBe(notHighlighted);
+    await expect(entry(window, 'Orte')).toHaveAttribute('aria-expanded', 'true');
+    await window.mouse.up();
+
+    await expect(entryIn(window, 'Orte', 'Gregor')).toBeVisible();
+    expect((await readdir(notePath(libraryPath, 'Orte'))).sort()).toEqual(['Gregor.md', 'Prag.md']);
+    expect(await readdir(notePath(libraryPath, 'Figuren'))).toEqual([]);
+    expect(await backgroundOf(folderItem(window, 'Orte'))).toBe(notHighlighted);
+    await app.close();
+  });
+
+  test('a folder is dragged to the top with everything in it and stays collapsed; to where it lies, into itself and from outside nothing moves', async () => {
+    const { app, window, libraryPath } = await readBookWithFolders();
+    await putIntoNoteFolder(libraryPath, 'Orte/Böhmen/Karlsbad.md', 'Kurort');
+    await putIntoNoteFolder(libraryPath, 'Orte/Böhmen/karlsbad.jpg', 'Bild');
+    await entry(window, 'Böhmen').click();
+    await expect(entry(window, 'Böhmen')).toHaveAttribute('aria-expanded', 'false');
+    const notHighlighted = await backgroundOf(folderItem(window, 'Orte'));
+
+    // Into the folder it lies in, and a folder into itself or its subfolder: nothing is highlighted.
+    const refused = [
+      ['Prag', 'Orte'],
+      ['Orte', 'Prag'],
+      ['Orte', 'Böhmen'],
+    ] as const;
+    for (const [dragged, onto] of refused) {
+      await dragOver(window, entry(window, dragged), entry(window, onto));
+      // Longer than a collapsed folder takes to open.
+      await window.waitForTimeout(700);
+      expect(await backgroundOf(folderItem(window, 'Orte'))).toBe(notHighlighted);
+      expect(await backgroundOf(folderItem(window, 'Böhmen'))).toBe(notHighlighted);
+      await window.mouse.up();
+    }
+    await expect(entry(window, 'Böhmen')).toHaveAttribute('aria-expanded', 'false');
+
+    // A file from the file explorer of the system is not taken.
+    const fromOutside = await window.evaluateHandle(dataTransferWithFile);
+    await entry(window, 'Figuren').dispatchEvent('dragover', { dataTransfer: fromOutside });
+    await entry(window, 'Figuren').dispatchEvent('drop', { dataTransfer: fromOutside });
+
+    const normalTree = await backgroundOf(noteTree(window));
+    await dragOver(window, entry(window, 'Böhmen'), noteTree(window), await freeArea(window));
+    await expect.poll(() => backgroundOf(noteTree(window))).not.toBe(normalTree);
+    await window.mouse.up();
+
+    await expect(entryIn(window, 'Orte', 'Böhmen')).toBeHidden();
+    await expect(entry(window, 'Böhmen')).toHaveAttribute('aria-expanded', 'false');
+    expect((await readdir(notePath(libraryPath, 'Böhmen'))).sort()).toEqual([
+      'Karlsbad.md',
+      'karlsbad.jpg',
+    ]);
+    expect(await noteFile(libraryPath, 'Böhmen', 'Karlsbad.md')).toBe('Kurort');
+    expect(await readdir(notePath(libraryPath, 'Orte'))).toEqual(['Prag.md']);
+    expect(await readdir(notePath(libraryPath, 'Figuren'))).toEqual(['Gregor.md']);
+    await app.close();
+  });
+
+  test('a name taken in the folder, also in another letter case, moves nothing and tells the reader', async () => {
+    const { app, window, libraryPath } = await readBookWithFolders();
+    await putIntoNoteFolder(libraryPath, 'Orte/GREGOR.md', 'Ein anderer');
+    await expect(entry(window, 'GREGOR')).toBeVisible();
+
+    await drag(window, entry(window, 'Gregor'), entry(window, 'Orte'));
+
+    await expect(noteTree(window).getByRole('status')).toHaveText('Dort gibt es schon ‚Gregor‘');
+    expect(await readdir(notePath(libraryPath, 'Figuren'))).toEqual(['Gregor.md']);
+    expect((await readdir(notePath(libraryPath, 'Orte'))).sort()).toEqual(['GREGOR.md', 'Prag.md']);
+    expect(await noteFile(libraryPath, 'Orte', 'GREGOR.md')).toBe('Ein anderer');
+    await app.close();
+  });
+
+  test('the open note stays open with its input when it or its folder is moved, and opens at its new place after a restart', async () => {
+    const appDataPath = await temporaryFolder();
+    const { app, window, libraryPath } = await readBookWithFolders(appDataPath);
+    await entry(window, 'Gregor').click();
+    await editor(window).fill('Handlungsreisender');
+
+    // Right away, while the input is not saved yet.
+    await drag(window, entry(window, 'Gregor'), entry(window, 'Orte'));
+    await expect(entryIn(window, 'Orte', 'Gregor')).toHaveAttribute('aria-current', 'true');
+    await expectTextInEditor(window, 'Handlungsreisender');
+    await expect.poll(() => noteFile(libraryPath, 'Orte', 'Gregor.md')).toBe('Handlungsreisender');
+
+    await entry(window, 'Orte').click();
+    await expect(entry(window, 'Orte')).toHaveAttribute('aria-expanded', 'false');
+    await drag(window, entry(window, 'Orte'), entry(window, 'Figuren'));
+    await expect(entryIn(window, 'Figuren', 'Orte')).toBeVisible();
+    // A collapsed folder stays collapsed, also with the open note in it.
+    await expect(entry(window, 'Orte')).toHaveAttribute('aria-expanded', 'false');
+    await expect(window.getByText('Noch keine Notiz')).toBeHidden();
+    await editor(window).press('End');
+    await editor(window).pressSequentially(' Samsa');
+    await expect
+      .poll(() => noteFile(libraryPath, 'Figuren', 'Orte', 'Gregor.md'))
+      .toBe('Handlungsreisender Samsa');
+    await expect(saveStatus(window)).toHaveText('✓ Gespeichert');
+    await app.close();
+
+    const restarted = await launchApp(appDataPath);
+    const restartedWindow = await restarted.firstWindow();
+    await openBook(restartedWindow);
+    await expect(entry(restartedWindow, 'Gregor')).toHaveAttribute('aria-current', 'true');
+    await expectTextInEditor(restartedWindow, 'Handlungsreisender Samsa');
+    await restarted.close();
+  });
+
+  test('when saving the open note failed, moving it warns first: „Abbrechen“ keeps it where it is, „Trotzdem verschieben“ moves it and keeps the input', async () => {
+    const { app, window, libraryPath } = await readBookWithFolders();
+    await entry(window, 'Gregor').click();
+    await editor(window).fill('Handlungsreisender');
+    await expect
+      .poll(() => noteFile(libraryPath, 'Figuren', 'Gregor.md'))
+      .toBe('Handlungsreisender');
+    await chmod(notePath(libraryPath, 'Figuren'), 0o555);
+    await editor(window).press('End');
+    await editor(window).pressSequentially(' und mehr');
+    await expect(saveStatus(window)).toHaveText('⚠ Nicht gespeichert');
+
+    await drag(window, entry(window, 'Gregor'), entry(window, 'Orte'));
+    await expect(lossWarning(window)).toBeVisible();
+    await lossWarning(window).getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(lossWarning(window)).toBeHidden();
+    await expect(entryIn(window, 'Figuren', 'Gregor')).toBeVisible();
+    expect(await readdir(notePath(libraryPath, 'Figuren'))).toEqual(['Gregor.md']);
+    await expectTextInEditor(window, 'Handlungsreisender und mehr');
+
+    await drag(window, entry(window, 'Gregor'), entry(window, 'Orte'));
+    await expect(lossWarning(window)).toBeVisible();
+    // A note cannot be moved out of a read-only folder either.
+    await chmod(notePath(libraryPath, 'Figuren'), 0o755);
+    await lossWarning(window).getByRole('button', { name: 'Trotzdem verschieben' }).click();
+    await expect(entryIn(window, 'Orte', 'Gregor')).toHaveAttribute('aria-current', 'true');
+    await expectTextInEditor(window, 'Handlungsreisender und mehr');
+    // Saving works again: the input is saved at the new place.
+    await expect
+      .poll(() => noteFile(libraryPath, 'Orte', 'Gregor.md'), { timeout: 10_000 })
+      .toBe('Handlungsreisender und mehr');
+    await app.close();
+  });
+});
+
+/**
+ * A drag of a file from the file explorer of the system, made in the page. A string: the e2e tests
+ * know no DOM types.
+ */
+const dataTransferWithFile = `(() => {
+  const transfer = new DataTransfer();
+  transfer.items.add(new File(['Von außen'], 'Fremd.md'));
+  return transfer;
+})()`;

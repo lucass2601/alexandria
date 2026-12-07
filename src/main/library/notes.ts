@@ -10,11 +10,13 @@ import type {
   NoteSaving,
   NoteTreeCreation,
   NoteTreeEntry,
+  NoteTreeMoving,
   NoteTreeRenaming,
   NoteVersion,
 } from '../../shared/api';
 import {
   folderOf,
+  isInEntry,
   isNoteName,
   noteFileName,
   subfolderName,
@@ -129,6 +131,35 @@ export async function renameEntry(
   if (others.some((other) => isSameName(other, name))) return { status: 'nameTaken' };
   await renameInFolder(folderPath, oldName, name);
   return { status: 'renamed', path: renamed };
+}
+
+/**
+ * Moves a note or subfolder of the note tree, with everything in it, into another folder of the
+ * tree (`''`: the note folder itself). A name another entry of that folder has, in any letter
+ * case, is refused: nothing is ever overwritten. Moving an entry into the folder it lies in changes
+ * nothing. Fails for paths that are no entry or folder of the tree, such as the note folder itself.
+ */
+export async function moveEntry(
+  noteFolder: string,
+  entry: NotePath,
+  folder: NotePath,
+): Promise<NoteTreeMoving> {
+  if (entry === '') throw new Error('The note folder itself cannot be moved here.');
+  const path = pathIn(noteFolder, entry);
+  const folderPath = pathIn(noteFolder, folder);
+  const kind = await entryKindAt(path);
+  if (kind === undefined || (kind === 'file' && !isNoteName(entry))) return { status: 'notFound' };
+  if (kind === 'folder' && isInEntry(folder, entry)) return { status: 'intoItself' };
+  if ((await entryKindAt(folderPath)) !== 'folder') return { status: 'notFound' };
+  const name = basename(path);
+  const moved = joinNotePath(folder, name);
+  if (folder === folderOf(entry)) return { status: 'moved', path: moved };
+  // Compared like Windows and macOS do, so that the name is free on every synced machine.
+  if ((await readdir(folderPath)).some((other) => isSameName(other, name))) {
+    return { status: 'nameTaken' };
+  }
+  await rename(path, join(folderPath, name));
+  return { status: 'moved', path: moved };
 }
 
 /** The new name of the entry at `path`; `undefined` if there is no note or folder. */

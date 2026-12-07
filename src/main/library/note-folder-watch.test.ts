@@ -168,6 +168,26 @@ describe('watching the note folder', () => {
     expect(changes).not.toContainEqual(expect.objectContaining({ kind: 'noteRemovedOutside' }));
   });
 
+  it('does not report the open note as removed when Alexandria moved it or its folder, and follows it to its new place', async () => {
+    const { library, noteFolder, changes } = await watchedBookWithOpenNote();
+    await library.createNoteSubfolder(bookId, '', 'Ideen');
+    await library.createNoteSubfolder(bookId, '', 'Archiv');
+    await reported(changes, noteTreeChanged);
+    changes.splice(0);
+
+    await library.moveNoteTreeEntry(bookId, 'Gedanken.md', 'Ideen');
+    await reported(changes, noteTreeChanged);
+    await library.moveNoteTreeEntry(bookId, 'Ideen', 'Archiv');
+    await reported(changes, noteTreeChanged);
+    await writeFile(join(noteFolder, 'Archiv', 'Ideen', 'Gedanken.md'), 'Von außen');
+
+    await reported(
+      changes,
+      expect.objectContaining({ note: 'Archiv/Ideen/Gedanken.md', content: 'Von außen' }),
+    );
+    expect(changes).not.toContainEqual(expect.objectContaining({ kind: 'noteRemovedOutside' }));
+  });
+
   it('does not report the open note as removed when Alexandria moved it or its folder to the trash', async () => {
     const { library, changes } = await watchedBookWithOpenNote();
     await library.createNoteSubfolder(bookId, '', 'Ideen');

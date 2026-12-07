@@ -34,8 +34,14 @@ import type { ImageDisplay } from './live-preview';
 import { LossWarningDialog } from './LossWarningDialog';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
 import { linkTargetOf } from './note-links';
-import { entryNameOf, noteNameOf } from './note-names';
-import { NoteTree, type Naming, type NewEntry, type RenamedEntry } from './NoteTree';
+import { entryNameOf, folderAt, noteNameOf } from './note-names';
+import {
+  NoteTree,
+  type MovedEntry,
+  type Naming,
+  type NewEntry,
+  type RenamedEntry,
+} from './NoteTree';
 import { TrashEntryDialog, type TrashedEntry } from './TrashEntryDialog';
 import { useCollapsedFolders } from './use-collapsed-folders';
 import { useOpenNote, type EntryFate, type OpenNote } from './use-open-note';
@@ -101,6 +107,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   // Counts the changes in the note folder: images load anew after each, a file may have changed.
   const [noteFolderVersion, setNoteFolderVersion] = useState(0);
   const [editorNotice, showEditorNotice] = useBriefNotice();
+  const [treeNotice, showTreeNotice] = useBriefNotice();
   const showImage = useMemo(
     () =>
       openPath === undefined
@@ -150,7 +157,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   /** Shows the field for the name of a new entry in the folder the reader acts on. */
   const startNaming = useCallback(
     (kind: EntryKind, target: NoteTreeTarget) => {
-      const folder = folderForNewEntries(target);
+      const folder = folderAt(target);
       setRenamedEntry(undefined);
       setNewEntry({ kind, folder });
       setNamingRefusal(undefined);
@@ -396,6 +403,52 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     }
   }
 
+  /**
+   * Moves an entry of the tree into another folder, as the reader dragged it there. The open note
+   * follows, also in a moved folder; it is saved first, and the reader is asked if their input
+   * would get lost. A name taken in the folder is told, and nothing moves.
+   */
+  async function moveEntry(entry: MovedEntry, folder: NotePath) {
+    const { kind, path } = entry;
+    // Where it lies already: nothing to do, and no reason to save the open note first.
+    if (folderOf(path) === folder) return;
+    try {
+      // „Abbrechen“ in the warning: the entry stays where it is.
+      if (!(await saveBeforeChanging(path, 'moveEntry'))) return;
+      const moving = await changeEntry(
+        path,
+        async () => {
+          const moved = await window.alexandria.moveNoteTreeEntry(bookId, path, folder);
+          if (moved.status === 'moved') {
+            // Before the open note follows: then its folder stays as the reader left it.
+            collapsedFolders.moved(path, moved.path);
+            setSelected({ kind, path: moved.path });
+          }
+          return moved;
+        },
+        (moved): EntryFate =>
+          moved.status === 'moved' ? { kind: 'movedTo', path: moved.path } : unchanged,
+      );
+      switch (moving.status) {
+        case 'moved':
+          // The moved entry shows where it went.
+          reveal(folder);
+          await reloadTree();
+          return;
+        case 'nameTaken':
+          showTreeNotice(nameTakenNotice(kind, entryNameOf(path)));
+          return;
+        // The tree does not let a folder go there; and one gone outside Alexandria in the
+        // meantime is about to leave the tree.
+        case 'intoItself':
+        case 'notFound':
+          await reloadTree();
+      }
+    } catch (error) {
+      onFailure(error);
+    }
+  }
+
   const naming: Naming = {
     noticeFor: (name) => {
       if (newEntry !== undefined) {
@@ -439,6 +492,11 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
         onDeleteSelected={() => {
           void deleteEntry(selected);
         }}
+        onMove={(entry, folder) => {
+          void moveEntry(entry, folder);
+        }}
+        onOpenFolder={reveal}
+        notice={treeNotice}
       />
       <div className="note-editor">
         {note === undefined ? (
@@ -571,21 +629,6 @@ const unchanged: EntryFate = { kind: 'unchanged' };
 interface TrashQuestion {
   entry: TrashedEntry;
   answer: (trash: boolean) => void;
-}
-
-/**
- * Where new entries go when the reader acts on an entry of the tree: into a folder, into the
- * folder of a note, or to the top.
- */
-function folderForNewEntries(target: NoteTreeTarget): NotePath {
-  switch (target.kind) {
-    case 'folder':
-      return target.path;
-    case 'note':
-      return folderOf(target.path);
-    case 'noteFolder':
-      return '';
-  }
 }
 
 /** Whether the reader typed the name the entry has, so that renaming changes nothing. */

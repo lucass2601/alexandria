@@ -15,6 +15,7 @@ import type {
   NoteSaving,
   NoteTreeCreation,
   NoteTreeEntry,
+  NoteTreeMoving,
   NoteTreeRenaming,
   NoteTreeTrashing,
   NoteVersion,
@@ -173,6 +174,15 @@ export interface Library {
    * watching the note folder does not report the open note as removed.
    */
   renameNoteTreeEntry(bookId: string, entry: NotePath, name: string): Promise<NoteTreeRenaming>;
+  /**
+   * Moves a note or subfolder of the note tree into another of its folders (`''`: the note folder
+   * itself), a subfolder with everything in it, also files that are no notes. Refuses a name
+   * another entry of that folder has in any letter case, and a folder going into itself or one of
+   * its subfolders. Moving an entry into the folder it lies in changes nothing. The open note and
+   * the last open note follow, also when a folder they lie in is moved: watching the note folder
+   * does not report the open note as removed.
+   */
+  moveNoteTreeEntry(bookId: string, entry: NotePath, folder: NotePath): Promise<NoteTreeMoving>;
   /**
    * The number of files in a subfolder of the note tree and in all its subfolders, also those that
    * are no notes, for asking the reader before it goes to the trash. Hidden files (starting with a
@@ -379,6 +389,33 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
         lastOpenNote: movedPath(book.lastOpenNote, from, to),
       }),
     }));
+  }
+
+  /**
+   * Renames or moves an entry of a book's note tree with `change`. The open note and the last open
+   * note follow the entry to where `movedTo` says it is now, also when they lie in a folder that
+   * changed; `undefined` if it stayed where it was.
+   */
+  async function changeEntryPath<T>(
+    bookId: string,
+    entry: NotePath,
+    change: (noteFolder: string) => Promise<T>,
+    movedTo: (changed: T) => NotePath | undefined,
+  ): Promise<T> {
+    // Inside the queue of note access: a check of the open note never sees it half changed, and
+    // never reports it removed outside.
+    const changed = await noteAccess(async () => {
+      const result = await change(await noteFolderOf(bookId));
+      const to = movedTo(result);
+      const open = openNotes.get(bookId);
+      if (to !== undefined && open !== undefined) {
+        openNotes.set(bookId, { ...open, note: movedPath(open.note, entry, to) });
+      }
+      return result;
+    });
+    const to = movedTo(changed);
+    if (to !== undefined) await moveLastOpenNote(bookId, entry, to);
+    return changed;
   }
 
   /** Forgets the last open note of a book if it lay in an entry of the note tree that went. */
@@ -626,19 +663,21 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     createNoteSubfolder: async (bookId, folder, name) =>
       notes.createNoteSubfolder(await noteFolderOf(bookId), folder, name),
 
-    async renameNoteTreeEntry(bookId, entry, name) {
-      // Inside the queue of note access: a check of the open note never sees it half renamed.
-      const renaming = await noteAccess(async () => {
-        const renamed = await notes.renameEntry(await noteFolderOf(bookId), entry, name);
-        const open = openNotes.get(bookId);
-        if (renamed.status === 'renamed' && open !== undefined) {
-          openNotes.set(bookId, { ...open, note: movedPath(open.note, entry, renamed.path) });
-        }
-        return renamed;
-      });
-      if (renaming.status === 'renamed') await moveLastOpenNote(bookId, entry, renaming.path);
-      return renaming;
-    },
+    renameNoteTreeEntry: (bookId, entry, name) =>
+      changeEntryPath(
+        bookId,
+        entry,
+        (noteFolder) => notes.renameEntry(noteFolder, entry, name),
+        (renaming) => (renaming.status === 'renamed' ? renaming.path : undefined),
+      ),
+
+    moveNoteTreeEntry: (bookId, entry, folder) =>
+      changeEntryPath(
+        bookId,
+        entry,
+        (noteFolder) => notes.moveEntry(noteFolder, entry, folder),
+        (moving) => (moving.status === 'moved' ? moving.path : undefined),
+      ),
 
     countFilesInNoteTreeFolder: async (bookId, folder) =>
       notes.countFilesIn(await noteFolderOf(bookId), folder),
