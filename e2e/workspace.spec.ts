@@ -41,7 +41,8 @@ function noteTree(window: Page) {
 }
 
 function editor(window: Page) {
-  return window.getByRole('textbox', { name: 'Notiz' });
+  // Exact: the name input of a new note, „Name der neuen Notiz“, must never pass for the editor.
+  return window.getByRole('textbox', { name: 'Notiz', exact: true });
 }
 
 function saveStatus(window: Page) {

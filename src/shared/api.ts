@@ -47,6 +47,11 @@ export interface ReadingProgress {
  */
 export type BookAddition =
   | { status: 'added'; book: BookSummary }
+  /**
+   * The book was in the archive: its note folder and book data, with the reading progress, came
+   * back from the archive entry, and the file is its local copy now.
+   */
+  | { status: 'restoredFromArchive'; book: BookSummary }
   /** The file replaced the local copy of a book with the same book ID, after the reader agreed. */
   | { status: 'replaced'; book: BookSummary }
   /** The local copy of the book on this machine is this very file. */
@@ -70,6 +75,26 @@ export type BookRemovalMode =
   | 'archiveNotes'
   /** Both move to the system trash. */
   | 'deleteEverything';
+
+/** An archive entry as the archive view lists it. */
+export interface ArchiveEntrySummary {
+  /** Identifies the archive entry in the library: the name of its folder in `archive/`. */
+  entryId: string;
+  title: string;
+  /** All authors, joined with a comma. Empty if the book names none. */
+  author: string;
+  /** When the book was removed and archived (ISO 8601). */
+  archivedAt: string;
+}
+
+/** Result of restoring an archive entry. */
+export type ArchiveEntryRestoring =
+  /** Note folder and book data are back in the library; the entry is gone from the archive. */
+  | { status: 'restored'; book: BookSummary }
+  /** A book with the entry's book ID is in the library already. Nothing was changed. */
+  | { status: 'bookInLibrary'; book: BookSummary }
+  /** There is no such archive entry, e.g. it was restored or deleted on another machine. */
+  | { status: 'notFound' };
 
 /** A book opened for reading. */
 export interface OpenedBook {
@@ -175,6 +200,15 @@ export interface AlexandriaApi {
    * folder and book data go to the archive or the trash, as the reader chose.
    */
   removeBook(bookId: string, mode: BookRemovalMode): Promise<void>;
+  /** The archive entries of the open library, archived last first. */
+  listArchive(): Promise<ArchiveEntrySummary[]>;
+  /**
+   * Moves note folder and book data of an archive entry back into the library. The book is listed
+   * again, with its reading progress, and is on this machine once the reader adds its file.
+   */
+  restoreArchiveEntry(entryId: string): Promise<ArchiveEntryRestoring>;
+  /** Moves an archive entry with its notes to the system trash. Does nothing if it is gone. */
+  deleteArchiveEntry(entryId: string): Promise<void>;
   /**
    * Saves the reading progress of a book while the reader reads: at once if nothing was saved
    * for a few seconds, otherwise held back and saved a few seconds later.
@@ -231,6 +265,9 @@ export const alexandriaApiMethods = [
   'listBooks',
   'openBook',
   'removeBook',
+  'listArchive',
+  'restoreArchiveEntry',
+  'deleteArchiveEntry',
   'saveReadingProgress',
   'flushReadingProgress',
   'readNoteTree',

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isSameName } from './file-names';
 
@@ -64,8 +64,40 @@ export async function ensureFolder(path: string): Promise<void> {
   }
 }
 
+/**
+ * Moves everything in the folder `from` into the existing folder `to` and removes `from`. A file
+ * of the same name in `to` is replaced, so `to` must hold nothing that may not be lost. Does
+ * nothing if `from` does not exist.
+ */
+export async function moveFolderContents(from: string, to: string): Promise<void> {
+  let names;
+  try {
+    names = await readdir(from);
+  } catch (error) {
+    if (isFileNotFound(error)) return;
+    throw error;
+  }
+  // One by one: renaming a folder onto an existing one fails on Windows, even if it is empty.
+  for (const name of names) await rename(join(from, name), join(to, name));
+  await rmdir(from);
+}
+
+/** Removes the folder if it is empty; leaves it, with all it holds, otherwise. */
+export async function removeFolderIfEmpty(path: string): Promise<void> {
+  try {
+    await rmdir(path);
+  } catch (error) {
+    if (!hasErrorCode(error, 'ENOTEMPTY') && !hasErrorCode(error, 'EEXIST')) throw error;
+  }
+}
+
 export function isFileNotFound(error: unknown): boolean {
   return hasErrorCode(error, 'ENOENT');
+}
+
+/** The error of reaching into a path as if a file in it were a folder. */
+export function isNotAFolder(error: unknown): boolean {
+  return hasErrorCode(error, 'ENOTDIR');
 }
 
 function hasErrorCode(error: unknown, code: string): boolean {

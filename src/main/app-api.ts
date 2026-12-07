@@ -89,6 +89,10 @@ export function createAppApi(
 
     removeBook: (bookId, mode) => library.removeBook(bookId, mode),
 
+    listArchive: () => library.listArchive(),
+    restoreArchiveEntry: (entryId) => library.restoreArchiveEntry(entryId),
+    deleteArchiveEntry: (entryId) => library.deleteArchiveEntry(entryId),
+
     saveReadingProgress: (bookId, progress) => library.saveReadingProgress(bookId, progress),
     flushReadingProgress: () => library.flushReadingProgress(),
 

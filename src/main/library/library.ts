@@ -1,6 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type {
+  ArchiveEntryRestoring,
+  ArchiveEntrySummary,
   BookAddition,
   BookRemovalMode,
   BookSummary,
@@ -16,7 +18,7 @@ import type {
   ReadingProgress,
   SavedLibraryOpening,
 } from '../../shared/api';
-import { archiveBook } from './archive';
+import { archiveBook, findArchiveEntry, readArchive, restoreBook } from './archive';
 import {
   bookDataFileOf,
   readAllBookData,
@@ -95,7 +97,8 @@ export interface Library {
 
   /**
    * Adds an EPUB file: copies it into the app data folder and, unless the book is already in
-   * the library (e.g. added on another machine), creates its book data file and note folder.
+   * the library (e.g. added on another machine), restores it from the archive or, if it is not
+   * archived either, creates its book data file and note folder.
    * Changes nothing if the file is no EPUB, is copy-protected, is this machine's copy of the book
    * already, or is another file of a book this machine has a copy of: replacing that copy needs
    * {@link replaceBook}. The file itself is never changed.
@@ -120,6 +123,17 @@ export interface Library {
    * copy when they next open the library.
    */
   removeBook(bookId: string, mode: BookRemovalMode): Promise<void>;
+
+  /** The archive entries of the library, archived last first. They never expire. */
+  listArchive(): Promise<ArchiveEntrySummary[]>;
+  /**
+   * Moves the note folder and the book data of an archive entry back into the library and removes
+   * the entry, unless the book is in the library already. The note folder gets a free name by the
+   * rules for new note folders. The book is on this machine once the reader adds its file.
+   */
+  restoreArchiveEntry(entryId: string): Promise<ArchiveEntryRestoring>;
+  /** Moves an archive entry with its notes to the system trash. Does nothing if it is gone. */
+  deleteArchiveEntry(entryId: string): Promise<void>;
 
   /**
    * Saves the reading progress of a book while the reader reads: at once if nothing was saved
@@ -292,13 +306,23 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     const fingerprint = fingerprintOf(content);
 
     // A book without identifier is recognized by the fingerprint of a file known for it.
-    const books = await readAllBookData(libraryPath);
-    const known =
+    const isThisBook = (book: BookData) =>
       metadata.identifier === undefined
-        ? books.find((book) => book.fingerprints.includes(fingerprint))
-        : books.find((book) => book.bookId === metadata.identifier);
+        ? book.fingerprints.includes(fingerprint)
+        : book.bookId === metadata.identifier;
+    const known = (await readAllBookData(libraryPath)).find(isThisBook);
 
     if (known === undefined) {
+      // The entry archived last: it holds the notes the reader had most recently.
+      const archived = (await readArchive(libraryPath)).find((entry) => isThisBook(entry.book));
+      if (archived !== undefined) {
+        await saveLocalCopy(appDataPath, archived.book.bookId, content);
+        const book = await bookDataUpdate(() =>
+          restoreBook(libraryPath, archived, (stored) => withFingerprint(stored, fingerprint)),
+        );
+        return { status: 'restoredFromArchive', book: await summaryOf(book) };
+      }
+
       const book: BookData = {
         bookId: metadata.identifier ?? newBookId(),
         title: metadata.title ?? basename(filePath, extname(filePath)),
@@ -325,10 +349,9 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     await saveLocalCopy(appDataPath, known.bookId, content);
     const book = known.fingerprints.includes(fingerprint)
       ? known
-      : await updateBookData(libraryPath, known.bookId, (stored) => ({
-          ...stored,
-          fingerprints: [...new Set([...stored.fingerprints, fingerprint])],
-        }));
+      : await updateBookData(libraryPath, known.bookId, (stored) =>
+          withFingerprint(stored, fingerprint),
+        );
     if (book === undefined) throw new Error(`The book is not in the library: ${known.bookId}`);
     await noteFolderOf(book.bookId);
     return {
@@ -432,6 +455,37 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       await deleteLocalCopy(appDataPath, bookId);
     },
 
+    async listArchive() {
+      const entries = await readArchive(await openLibraryPath());
+      return entries.map(({ entryId, book, archivedAt }) => ({
+        entryId,
+        title: book.title,
+        author: book.author,
+        archivedAt,
+      }));
+    },
+
+    async restoreArchiveEntry(entryId) {
+      const libraryPath = await openLibraryPath();
+      // Inside the queue of book data changes: no other change sees the book half restored.
+      return bookDataUpdate(async (): Promise<ArchiveEntryRestoring> => {
+        const entry = await findArchiveEntry(libraryPath, entryId);
+        if (entry === undefined) return { status: 'notFound' };
+        // E.g. added again on another machine before the archive was synced.
+        const inLibrary = await readBookData(libraryPath, entry.book.bookId);
+        if (inLibrary !== undefined) {
+          return { status: 'bookInLibrary', book: await summaryOf(inLibrary) };
+        }
+        const book = await restoreBook(libraryPath, entry, (stored) => stored);
+        return { status: 'restored', book: await summaryOf(book) };
+      });
+    },
+
+    async deleteArchiveEntry(entryId) {
+      const entry = await findArchiveEntry(await openLibraryPath(), entryId);
+      if (entry !== undefined) await moveToTrash(entry.path);
+    },
+
     saveReadingProgress: (bookId, progress) => progressSaving.save(bookId, progress),
 
     flushReadingProgress: () => progressSaving.flush(),
@@ -512,6 +566,11 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       };
     },
   };
+}
+
+/** The book data with the fingerprint among the known files of the book. */
+function withFingerprint(book: BookData, fingerprint: string): BookData {
+  return { ...book, fingerprints: [...new Set([...book.fingerprints, fingerprint])] };
 }
 
 const titleOrder = new Intl.Collator('de');

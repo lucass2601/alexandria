@@ -14,16 +14,34 @@ interface Props {
   libraryPath: string;
   /** A book was opened for reading. */
   onBookOpened: (book: BookSummary, opened: OpenedBook) => void;
+  /** The reader asked for the archive view. */
+  onShowArchive: () => void;
   onFailure: (error: unknown) => void;
+}
+
+/** What the library view shows of the library. */
+interface Shelf {
+  books: BookSummary[];
+  /** How many archive entries there are. */
+  archiveSize: number;
+}
+
+async function loadShelf(): Promise<Shelf> {
+  const [books, archive] = await Promise.all([
+    window.alexandria.listBooks(),
+    window.alexandria.listArchive(),
+  ]);
+  return { books, archiveSize: archive.length };
 }
 
 /**
  * The library view: the list of books, most recently opened first, "add book" with its messages
- * and the question whether a file replaces a book's file, and a menu at each book to remove it.
+ * and the question whether a file replaces a book's file, a menu at each book to remove it, and
+ * a link to the archive while it is not empty.
  */
-export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
+export function LibraryView({ libraryPath, onBookOpened, onShowArchive, onFailure }: Props) {
   // `undefined` while the list is still loading.
-  const [books, setBooks] = useState<BookSummary[]>();
+  const [shelf, setShelf] = useState<Shelf>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
   // The book the reader asked to remove, while they decide what happens to its notes.
@@ -34,9 +52,9 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
 
   useEffect(() => {
     let current = true;
-    window.alexandria.listBooks().then(
-      (listed) => {
-        if (current) setBooks(listed);
+    loadShelf().then(
+      (loaded) => {
+        if (current) setShelf(loaded);
       },
       (error: unknown) => {
         if (current) onFailure(error);
@@ -55,10 +73,14 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
       const result = await addition();
       switch (result.status) {
         case 'added':
-          setBooks(await window.alexandria.listBooks());
+          setShelf(await loadShelf());
+          break;
+        case 'restoredFromArchive':
+          setShelf(await loadShelf());
+          setNotice('Notizen aus dem Archiv wiederhergestellt');
           break;
         case 'replaced':
-          setBooks(await window.alexandria.listBooks());
+          setShelf(await loadShelf());
           setNotice(`Die Datei von „${result.book.title}“ wurde ersetzt`);
           break;
         case 'alreadyExists':
@@ -89,7 +111,7 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
     setNotice(undefined);
     try {
       await window.alexandria.removeBook(book.bookId, mode);
-      setBooks(await window.alexandria.listBooks());
+      setShelf(await loadShelf());
     } catch (error) {
       onFailure(error);
     } finally {
@@ -138,13 +160,13 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
           {notice}
         </p>
       )}
-      {books?.length === 0 && <p className="empty">Noch keine Bücher in der Bibliothek.</p>}
-      {books !== undefined && books.length > 0 && (
+      {shelf?.books.length === 0 && <p className="empty">Noch keine Bücher in der Bibliothek.</p>}
+      {shelf !== undefined && shelf.books.length > 0 && (
         <ul className="book-list" aria-label="Bücher">
-          {books.map((book) => (
+          {shelf.books.map((book) => (
             <li key={book.bookId} className="book-row">
               <button
-                className="book"
+                className={book.availableOnThisMachine ? 'book' : 'book missing'}
                 disabled={busy || !book.availableOnThisMachine}
                 onClick={() => void openBook(book)}
               >
@@ -164,6 +186,11 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
             </li>
           ))}
         </ul>
+      )}
+      {shelf !== undefined && shelf.archiveSize > 0 && (
+        <button className="archive-link mute small" disabled={busy} onClick={onShowArchive}>
+          Archiv ({shelf.archiveSize})
+        </button>
       )}
       {removing !== undefined && (
         <RemoveBookDialog

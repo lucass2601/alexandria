@@ -97,6 +97,12 @@ button:disabled {
   background: color-mix(in srgb, var(--acc) 88%, var(--ink));
 }
 
+/* A button that deletes something. */
+.btn.danger {
+  color: var(--danger);
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--line));
+}
+
 .centered {
   height: 100%;
   display: grid;
@@ -215,6 +221,26 @@ button:disabled {
 
 .book:disabled {
   opacity: 1;
+}
+
+/* A book in the library without a local copy on this machine. */
+.book.missing {
+  color: var(--mute);
+}
+
+.archive-link {
+  margin-top: 16px;
+  padding: 4px 8px;
+  margin-left: -8px;
+}
+
+.archive-entry {
+  gap: 8px;
+}
+
+.archive-entry .btn {
+  flex-shrink: 0;
+  padding: 4px 10px;
 }
 
 .book-title {

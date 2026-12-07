@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { BookSummary, OpenedBook } from '../../shared/api';
+import { ArchiveView } from './screens/ArchiveView';
 import { LibraryNotFoundScreen } from './screens/LibraryNotFoundScreen';
 import { LibraryView } from './screens/LibraryView';
 import { ReadingView } from './screens/ReadingView';
@@ -10,6 +11,7 @@ type Screen =
   | { kind: 'welcome' }
   | { kind: 'libraryNotFound'; libraryPath: string }
   | { kind: 'library'; libraryPath: string }
+  | { kind: 'archive'; libraryPath: string }
   | { kind: 'reading'; libraryPath: string; book: BookSummary; opened: OpenedBook };
 
 /** Opens the library this machine remembers and picks the screen to show for the result. */
@@ -85,6 +87,20 @@ export function App() {
             onBookOpened={(book, opened) => {
               setFailure(undefined);
               setScreen({ kind: 'reading', libraryPath: screen.libraryPath, book, opened });
+            }}
+            onShowArchive={() => {
+              setFailure(undefined);
+              setScreen({ kind: 'archive', libraryPath: screen.libraryPath });
+            }}
+            onFailure={showFailure}
+          />
+        );
+      case 'archive':
+        return (
+          <ArchiveView
+            onBackToLibrary={() => {
+              setFailure(undefined);
+              setScreen({ kind: 'library', libraryPath: screen.libraryPath });
             }}
             onFailure={showFailure}
           />

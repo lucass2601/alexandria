@@ -98,13 +98,47 @@ export async function moveBookDataOut(
   await rm(path);
 }
 
+/**
+ * Moves book data that {@link moveBookDataOut} moved out of the library back in from the file
+ * `source`, without the given fields, changed by `change`. All other fields are kept, also those
+ * this version of Alexandria does not know. The book is part of the library again afterwards.
+ * Gives the book data as written.
+ */
+export async function moveBookDataIn(
+  libraryPath: string,
+  source: string,
+  removedFields: readonly string[],
+  change: (book: BookData) => BookData,
+): Promise<BookData> {
+  const read = await readBookDataElsewhere(source);
+  if (read === undefined) throw new Error(`The book data cannot be read: ${source}`);
+  const stored = Object.fromEntries(
+    Object.entries(read.stored).filter(([field]) => !removedFields.includes(field)),
+  );
+  const book = change(read.book);
+  await writeJsonObject(bookDataFileOf(libraryPath, book.bookId), { ...stored, ...book });
+  await rm(source);
+  return book;
+}
+
+/**
+ * Book data in a file outside the book data folder, e.g. in an archive entry, and all fields
+ * stored there; `undefined` if the file is missing or unreadable.
+ */
+export async function readBookDataElsewhere(
+  path: string,
+): Promise<{ book: BookData; stored: Record<string, unknown> } | undefined> {
+  const stored = await readJsonObject(path);
+  const book = stored && parseBookData(stored);
+  return stored && book && { book, stored };
+}
+
 async function writeJsonObject(path: string, object: Record<string, unknown>): Promise<void> {
   await writeFileAtomically(path, JSON.stringify(object, null, 2) + '\n');
 }
 
 async function readBookDataFile(path: string): Promise<BookData | undefined> {
-  const stored = await readJsonObject(path);
-  return stored && parseBookData(stored);
+  return (await readBookDataElsewhere(path))?.book;
 }
 
 /** The JSON object in the file, or `undefined` if there is none or it is unreadable. */
