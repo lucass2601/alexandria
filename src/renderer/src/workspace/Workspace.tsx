@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { NotePath, NoteTreeCreation, NoteTreeEntry } from '../../../shared/api';
+import { noteImageUrl } from '../../../shared/note-images';
 import { ConflictDialog } from './ConflictDialog';
+import type { ImageDisplay } from './live-preview';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
+import { linkTargetOf } from './note-links';
 import { NoteTree, type NewEntryKind } from './NoteTree';
 import { useOpenNote } from './use-open-note';
 
@@ -32,6 +35,16 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
   const editorRef = useRef<NoteEditorHandle>(null);
   // A note just created: the editor takes the focus once it shows it.
   const focusEditorFor = useRef<NotePath>(undefined);
+  // Counts the changes in the note folder: images load anew after each, a file may have changed.
+  const [noteFolderVersion, setNoteFolderVersion] = useState(0);
+  const openPath = note?.path;
+  const showImage = useMemo(
+    () =>
+      openPath === undefined
+        ? undefined
+        : (destination: string) => imageOfNote(bookId, openPath, destination, noteFolderVersion),
+    [bookId, openPath, noteFolderVersion],
+  );
 
   const reloadTree = useCallback(async () => {
     const entries = await window.alexandria.readNoteTree(bookId);
@@ -45,6 +58,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
     const unregister = window.alexandria.onNoteFolderChange((change) => {
       if (change.bookId === bookId && change.kind === 'noteTreeChanged') {
         reloadTree().catch(onFailure);
+        setNoteFolderVersion((version) => version + 1);
       }
     });
     window.alexandria.watchNoteFolder(bookId).catch(onFailure);
@@ -168,7 +182,13 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
         ) : (
           <>
             <p className="note-name small mute">{note.path}</p>
-            <NoteEditor key={note.path} ref={editorRef} content={note.content} onChange={edit} />
+            <NoteEditor
+              key={note.path}
+              ref={editorRef}
+              content={note.content}
+              showImage={showImage}
+              onChange={edit}
+            />
             <p className="save-status small mute" role="status" aria-label="Speicherstand">
               {note.status === 'saved' ? 'gespeichert' : ''}
             </p>
@@ -184,6 +204,27 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
       </div>
     </section>
   );
+}
+
+/**
+ * How the note shows an image it embeds: from its note folder only, never from the web (ADR 0001).
+ * Images of the web stay Markdown; paths leading out of the note folder are never loaded.
+ */
+function imageOfNote(
+  bookId: string,
+  note: NotePath,
+  destination: string,
+  version: number,
+): ImageDisplay {
+  const target = linkTargetOf(note, destination);
+  switch (target.kind) {
+    case 'inNoteFolder':
+      return { kind: 'load', url: noteImageUrl(bookId, target.path, version) };
+    case 'outsideNoteFolder':
+      return { kind: 'notFound' };
+    case 'url':
+      return { kind: 'source' };
+  }
 }
 
 /** The folder a note or subfolder lies in; `''` for the note folder itself. */

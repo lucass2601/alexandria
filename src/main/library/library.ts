@@ -178,6 +178,13 @@ export interface Library {
     expectedVersion: NoteVersion,
   ): Promise<NoteSaving>;
   /**
+   * An image file in the note folder of the book opened for reading (the one {@link openBook}
+   * opened last), for a note that shows it; `undefined` if there is none at the path. Never gives
+   * a file that is no image (by extension), nor one outside that note folder, also not through a
+   * link (symlink) leading out of it, nor anything of another book.
+   */
+  readNoteImage(bookId: string, image: NotePath): Promise<notes.NoteImage | undefined>;
+  /**
    * Watches the note folder of a book, wherever the reader moves it, and reports changes made
    * outside Alexandria, bundled: that the note tree changed, and whether the book's open note
    * changed or went. Alexandria's own saving is not reported. Returns a function that stops it.
@@ -206,6 +213,8 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
   const bookDataUpdate = oneAfterTheOther();
   // One change of this machine's settings after the other, so that none undoes another.
   const machineSettingsAccess = oneAfterTheOther();
+  // The book the reader reads: opened last with `openBook`, and not removed since.
+  let bookOpenedForReading: string | undefined;
   // Where the note folders of books were last found, by book ID.
   const noteFolders = new Map<string, string>();
   // The open note of each book, by book ID, and the version Alexandria last read or wrote of it.
@@ -226,6 +235,7 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       await machineSettingsAccess(() => updateMachineSettings(appDataPath, { libraryPath }));
     }
     openedLibraryPath = libraryPath;
+    bookOpenedForReading = undefined;
     noteFolders.clear();
     openNotes.clear();
   }
@@ -462,6 +472,7 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       if (book === undefined) throw notInLibrary;
       // The reader finds the note folder right away, also when they deleted it (ADR 0003).
       await noteFolderOf(bookId);
+      bookOpenedForReading = bookId;
       const { readingProgress, lastOpenNote } = book;
       return {
         status: 'opened',
@@ -497,6 +508,7 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       });
       noteFolders.delete(bookId);
       openNotes.delete(bookId);
+      if (bookOpenedForReading === bookId) bookOpenedForReading = undefined;
       await deleteLocalCopy(appDataPath, bookId);
     },
 
@@ -573,6 +585,14 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
         }
         return saving;
       }),
+
+    async readNoteImage(bookId, image) {
+      if (bookId !== bookOpenedForReading) return undefined;
+      // Showing an image never creates a note folder the reader deleted.
+      const noteFolder = await existingNoteFolderOf(await openLibraryPath(), bookId);
+      if (noteFolder === undefined) return undefined;
+      return notes.readNoteImage(noteFolder, image);
+    },
 
     async watchNoteFolder(bookId, onChange) {
       let watching = true;

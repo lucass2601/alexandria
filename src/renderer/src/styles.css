@@ -570,6 +570,23 @@ button:disabled {
   font-size: 0.88em;
 }
 
+/* An image from the note folder: never wider than the editor. */
+.editor .cm-preview-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 4px 0;
+  border-radius: 4px;
+}
+
+.editor .cm-preview-image-not-found {
+  padding: 0.15em 0.5em;
+  border: 1px dashed var(--line);
+  border-radius: 4px;
+  color: var(--mute);
+  font-size: 0.88em;
+}
+
 .save-status {
   min-height: 1.5em;
   margin: 0;

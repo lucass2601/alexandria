@@ -8,10 +8,13 @@ import { systemDialogs } from './dialogs';
 import { serveApi } from './ipc';
 import { createLibrary, type Clock, type Library } from './library/library';
 import { installApplicationMenu } from './menu';
+import { registerNoteImageScheme, serveNoteImages } from './note-images';
 
 // End-to-end tests start the app with a temporary app data folder.
 const appDataOverride = process.env.ALEXANDRIA_APP_DATA_DIR;
 if (appDataOverride) app.setPath('userData', appDataOverride);
+
+registerNoteImageScheme();
 
 const systemClock: Clock = {
   now: () => new Date(),
@@ -91,6 +94,7 @@ void app.whenReady().then(() => {
       },
     }),
   );
+  serveNoteImages(library);
   installApplicationMenu();
   mainWindow = createMainWindow(library);
 

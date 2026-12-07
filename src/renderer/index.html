@@ -5,10 +5,12 @@
     <!--
       The book's documents and resources are loaded as blob: URLs into frames (reading view).
       These frames inherit this policy, so it also keeps scripts in books from running.
+      Images in notes come from their note folder through alexandria-note: (shared/note-images.ts),
+      never from the web.
     -->
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; font-src 'self' data: blob:; img-src 'self' data: blob:; frame-src blob:"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; font-src 'self' data: blob:; img-src 'self' data: blob: alexandria-note:; frame-src blob:"
     />
     <title>Alexandria</title>
   </head>

@@ -1,8 +1,9 @@
 import { syntaxTree } from '@codemirror/language';
-import type { EditorState, Extension, Range } from '@codemirror/state';
+import { Facet, type EditorState, type Extension, type Range } from '@codemirror/state';
 import {
   Decoration,
   ViewPlugin,
+  WidgetType,
   type DecorationSet,
   type EditorView,
   type ViewUpdate,
@@ -24,7 +25,32 @@ interface ElementPreview {
    * characters of a block spanning several lines show as long as the reader writes in it.
    */
   conceal(from: number, to: number): void;
+  /**
+   * Shows something else in place of the text, e.g. an image instead of its Markdown, unless the
+   * reader is writing in the element (see {@link conceal}). Only within one line.
+   */
+  concealWith(from: number, to: number, widget: WidgetType): void;
 }
+
+/** How the live preview shows an image a note embeds, e.g. `![Karte](bilder/karte.png)`. */
+export type ImageDisplay =
+  /** Loaded from the URL; shown as not found if it does not load. */
+  | { kind: 'load'; url: string }
+  /** Never loaded, shown as not found: e.g. it lies outside the note folder. */
+  | { kind: 'notFound' }
+  /** Not shown: its Markdown stays as it is, e.g. for an image from the web. */
+  | { kind: 'source' };
+
+/**
+ * How the live preview shows the image with a destination, as the Markdown writes it. Without one,
+ * images stay Markdown.
+ */
+export const imageDisplay = Facet.define<
+  (destination: string) => ImageDisplay,
+  (destination: string) => ImageDisplay
+>({
+  combine: (displays) => displays[0] ?? (() => ({ kind: 'source' })),
+});
 
 /** Shows one kind of Markdown element, named as in the syntax tree of `@lezer/markdown`. */
 type ShowElement = (element: SyntaxNode, preview: ElementPreview, state: EditorState) => void;
@@ -46,6 +72,7 @@ const shownElements: Readonly<Record<string, ShowElement>> = {
   Emphasis: inlineFormatting('cm-preview-emphasis', 'EmphasisMark'),
   Strikethrough: inlineFormatting('cm-preview-strikethrough', 'StrikethroughMark'),
   InlineCode: inlineFormatting('cm-preview-code', 'CodeMark'),
+  Image: image,
 };
 
 /**
@@ -67,7 +94,8 @@ export function livePreview(): Extension {
           update.selectionSet ||
           update.focusChanged ||
           update.viewportChanged ||
-          syntaxTree(update.startState) !== syntaxTree(update.state)
+          syntaxTree(update.startState) !== syntaxTree(update.state) ||
+          update.startState.facet(imageDisplay) !== update.state.facet(imageDisplay)
         ) {
           this.decorations = previewOf(update.view);
         }
@@ -105,6 +133,11 @@ function previewOf(view: EditorView): DecorationSet {
           },
           conceal(from, to) {
             if (concealed && from < to) decorations.push(Decoration.replace({}).range(from, to));
+          },
+          concealWith(from, to, widget) {
+            // A plugin may not replace line breaks (CodeMirror's rule).
+            if (!concealed || from >= to || state.doc.lineAt(from).to < to) return;
+            decorations.push(Decoration.replace({ widget }).range(from, to));
           },
         },
         state,
@@ -160,6 +193,89 @@ function inlineFormatting(className: string, markName: string): ShowElement {
     preview.style(element.from, element.to, className);
     for (const mark of element.getChildren(markName)) preview.conceal(mark.from, mark.to);
   };
+}
+
+/**
+ * `![Karte](bilder/karte.png)`: the image instead of its Markdown, as {@link imageDisplay} says.
+ * Reference images (`![Karte][karte]`) stay Markdown.
+ */
+function image(element: SyntaxNode, preview: ElementPreview, state: EditorState): void {
+  const url = element.getChild('URL');
+  const [, closingBracket] = element.getChildren('LinkMark');
+  if (url === null || closingBracket === undefined) return;
+  const destination = state.sliceDoc(url.from, url.to);
+  const display = state.facet(imageDisplay)(destination);
+  if (display.kind === 'source') return;
+  // The text between `![` and `]`.
+  const description = state.sliceDoc(element.from + 2, closingBracket.from);
+  preview.concealWith(element.from, element.to, new ImageWidget(display, description, destination));
+}
+
+/** An image of a note, or the notice that it is not found. */
+class ImageWidget extends WidgetType {
+  constructor(
+    readonly display: Exclude<ImageDisplay, { kind: 'source' }>,
+    readonly description: string,
+    readonly destination: string,
+  ) {
+    super();
+  }
+
+  override eq(other: ImageWidget): boolean {
+    return (
+      other.description === this.description &&
+      other.destination === this.destination &&
+      (other.display.kind === 'load' ? other.display.url : undefined) ===
+        (this.display.kind === 'load' ? this.display.url : undefined)
+    );
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const shown = document.createElement('span');
+    shown.className = 'cm-preview-image';
+    this.show(shown, view);
+    return shown;
+  }
+
+  /** Shows a changed image in the same element: the old one stays until the new one is loaded. */
+  override updateDOM(shown: HTMLElement, view: EditorView): boolean {
+    this.show(shown, view);
+    return true;
+  }
+
+  private show(shown: HTMLElement, view: EditorView): void {
+    if (this.display.kind === 'notFound') {
+      shown.replaceChildren(this.notFound());
+      view.requestMeasure();
+      return;
+    }
+    // A notice of an image not found stays until the image is there after all.
+    const image = shown.querySelector('img') ?? document.createElement('img');
+    if (!shown.hasChildNodes()) shown.append(image);
+    image.alt = this.description;
+    // The editor measures its lines; an image changes their height once it is loaded.
+    image.onload = () => {
+      if (image.parentNode !== shown) shown.replaceChildren(image);
+      view.requestMeasure();
+    };
+    image.onerror = () => {
+      shown.replaceChildren(this.notFound());
+      view.requestMeasure();
+    };
+    image.src = this.display.url;
+  }
+
+  private notFound(): HTMLElement {
+    const notice = document.createElement('span');
+    notice.className = 'cm-preview-image-not-found';
+    notice.textContent = `Bild nicht gefunden: ${this.destination}`;
+    return notice;
+  }
+
+  /** A click on the image puts the cursor there, so that its Markdown shows. */
+  override ignoreEvent(): boolean {
+    return false;
+  }
 }
 
 function headingClass(level: number): string {

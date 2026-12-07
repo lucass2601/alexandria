@@ -2,6 +2,7 @@ import { history, historyKeymap, defaultKeymap, insertNewline } from '@codemirro
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import {
   Annotation,
+  Compartment,
   EditorState,
   Transaction,
   type ChangeSpec,
@@ -9,7 +10,7 @@ import {
 } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
-import { livePreview } from './live-preview';
+import { imageDisplay, livePreview, type ImageDisplay } from './live-preview';
 
 /** What the workspace can do with the editor besides giving it content. */
 export interface NoteEditorHandle {
@@ -25,6 +26,11 @@ interface Props {
   content: string;
   /** Shown to be read and copied, but not changed. */
   readOnly?: boolean;
+  /**
+   * How the images the note embeds show; a new function shows them anew (e.g. after a file
+   * changed). Without it, images stay Markdown.
+   */
+  showImage?: (destination: string) => ImageDisplay;
   /** The reader changed the text; never called for changes of `content`. */
   onChange?: (content: string) => void;
   ref?: Ref<NoteEditorHandle>;
@@ -37,13 +43,15 @@ const contentFromOutside = Annotation.define<boolean>();
  * The editor of a note (ADR 0014): CodeMirror 6 on the Markdown text itself. What it shows is
  * always exactly what is saved: it never reformats the note, neither when opening nor when saving.
  */
-export function NoteEditor({ content, readOnly = false, onChange, ref }: Props) {
+export function NoteEditor({ content, readOnly = false, showImage, onChange, ref }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(undefined);
+  // Where `showImage` goes in the editor, so that a new one replaces it without a new editor.
+  const images = useRef(new Compartment());
   // The latest props for the editor's callbacks and for creating it, without recreating it.
-  const latest = useRef({ content, onChange });
+  const latest = useRef({ content, showImage, onChange });
   useLayoutEffect(() => {
-    latest.current = { content, onChange };
+    latest.current = { content, showImage, onChange };
   });
 
   useImperativeHandle(ref, () => ({ focus: () => view.current?.focus() }), []);
@@ -57,6 +65,7 @@ export function NoteEditor({ content, readOnly = false, onChange, ref }: Props) 
         doc: latest.current.content,
         extensions: [
           noteEditing(readOnly),
+          images.current.of(imagesShown(latest.current.showImage)),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) return;
             if (update.transactions.some((change) => change.annotation(contentFromOutside))) return;
@@ -83,7 +92,15 @@ export function NoteEditor({ content, readOnly = false, onChange, ref }: Props) 
     });
   }, [content]);
 
+  useEffect(() => {
+    view.current?.dispatch({ effects: images.current.reconfigure(imagesShown(showImage)) });
+  }, [showImage]);
+
   return <div className="editor" ref={host} />;
+}
+
+function imagesShown(showImage: ((destination: string) => ImageDisplay) | undefined): Extension {
+  return showImage === undefined ? [] : imageDisplay.of(showImage);
 }
 
 /** How the editor edits a note: Markdown as typed, nothing added or reformatted. */

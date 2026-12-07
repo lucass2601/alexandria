@@ -2,8 +2,8 @@
 // and writing them. Only subfolders and `.md` files are part of the tree; entries starting with a
 // dot (like the identity file) and all other files belong to the reader and are never touched.
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { isAbsolute, join, relative } from 'node:path';
+import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import type {
   NotePath,
   NoteSaving,
@@ -146,6 +146,67 @@ export async function writeNote(
   return { status: 'saved', version: versionOf(bytes) };
 }
 
+/**
+ * The image files a note can show, by extension, with their media type. Nothing else in the note
+ * folder ever leaves it as an image.
+ */
+const imageTypes: Readonly<Record<string, string>> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.avif': 'image/avif',
+};
+
+/** An image file in a note folder. */
+export interface NoteImage {
+  content: Uint8Array;
+  /** Its media type, e.g. `image/png`. */
+  type: string;
+}
+
+/**
+ * An image file in the note folder, or `undefined` if there is none at the path. Never gives a
+ * file that is no image, nor one outside the note folder: not through `..`, and not through a
+ * link (symlink) leading out of it.
+ */
+export async function readNoteImage(
+  noteFolder: string,
+  image: NotePath,
+): Promise<NoteImage | undefined> {
+  const type = imageTypeOf(image);
+  const path = pathInOrUndefined(noteFolder, image);
+  if (type === undefined || path === undefined) return undefined;
+  let file: string;
+  let folder: string;
+  try {
+    // Where links lead in the end: the file must really lie in the note folder.
+    [file, folder] = await Promise.all([realpath(path), realpath(noteFolder)]);
+  } catch (error) {
+    if (isNoFile(error)) return undefined;
+    throw error;
+  }
+  if (!isInside(folder, file) || imageTypeOf(file) !== type) return undefined;
+  try {
+    return { content: await readFile(file), type };
+  } catch (error) {
+    if (isNoFile(error)) return undefined;
+    throw error;
+  }
+}
+
+function imageTypeOf(path: string): string | undefined {
+  return imageTypes[extname(path).toLowerCase()];
+}
+
+/** Whether `path` lies in `folder`, at any depth. */
+function isInside(folder: string, path: string): boolean {
+  const inside = relative(folder, path);
+  return inside !== '' && inside.split(sep)[0] !== '..' && !isAbsolute(inside);
+}
+
 /** The version of a note's content: a hash of its bytes, the same for the same content. */
 function versionOf(bytes: Uint8Array): NoteVersion {
   return createHash('sha256').update(bytes).digest('hex');
@@ -172,6 +233,13 @@ function notePathIn(noteFolder: string, note: NotePath): string {
  * lead to a hidden entry, so the renderer can never reach anything else.
  */
 function pathIn(noteFolder: string, path: NotePath): string {
+  const resolved = pathInOrUndefined(noteFolder, path);
+  if (resolved === undefined) throw new Error(`Not a path in the note folder: ${path}`);
+  return resolved;
+}
+
+/** Like {@link pathIn}, but `undefined` for a path that is none of the note tree. */
+function pathInOrUndefined(noteFolder: string, path: NotePath): string | undefined {
   const names = path === '' ? [] : path.split('/');
   const resolved = join(noteFolder, ...names);
   const inside = relative(noteFolder, resolved);
@@ -180,7 +248,7 @@ function pathIn(noteFolder: string, path: NotePath): string {
     inside.startsWith('..') ||
     isAbsolute(inside)
   ) {
-    throw new Error(`Not a path in the note folder: ${path}`);
+    return undefined;
   }
   return resolved;
 }
