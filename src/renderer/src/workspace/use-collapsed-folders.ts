@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotePath } from '../../../shared/api';
-import { folderOf, movedPath } from '../../../shared/note-tree-names';
+import { folderOf, isInEntry, movedPath } from '../../../shared/note-tree-names';
 import { foldersOnTheWayTo } from './note-names';
 
 /** The folders of the note tree the reader collapsed, and what changes them. */
@@ -20,6 +20,8 @@ export interface CollapsedFolders {
    * collapsed at their new place. The open note following it does not open its folder.
    */
   moved: (from: NotePath, to: NotePath) => void;
+  /** An entry of the tree went to the trash: folders in it are forgotten. */
+  removed: (entry: NotePath) => void;
 }
 
 /**
@@ -84,6 +86,16 @@ export function useCollapsedFolders(
     [change],
   );
 
+  const removed = useCallback(
+    (entry: NotePath) => {
+      if (!loadedNow.current) return;
+      const changed = new Set([...current.current].filter((folder) => !isInEntry(folder, entry)));
+      // A folder of the same name created later opens like any new one.
+      if (changed.size !== current.current.size) change(changed);
+    },
+    [change],
+  );
+
   useEffect(() => {
     let stillShown = true;
     function show(folders: ReadonlySet<NotePath>) {
@@ -117,5 +129,5 @@ export function useCollapsedFolders(
     if (openNote !== undefined) reveal(folderOf(openNote));
   }, [openNote, reveal]);
 
-  return { collapsed, loaded, toggle, reveal, moved };
+  return { collapsed, loaded, toggle, reveal, moved, removed };
 }

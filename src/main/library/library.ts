@@ -16,11 +16,12 @@ import type {
   NoteTreeCreation,
   NoteTreeEntry,
   NoteTreeRenaming,
+  NoteTreeTrashing,
   NoteVersion,
   ReadingProgress,
   SavedLibraryOpening,
 } from '../../shared/api';
-import { movedPath } from '../../shared/note-tree-names';
+import { isInEntry, movedPath } from '../../shared/note-tree-names';
 import { archiveBook, findArchiveEntry, readArchive, restoreBook } from './archive';
 import {
   bookDataFileOf,
@@ -172,6 +173,19 @@ export interface Library {
    * watching the note folder does not report the open note as removed.
    */
   renameNoteTreeEntry(bookId: string, entry: NotePath, name: string): Promise<NoteTreeRenaming>;
+  /**
+   * The number of files in a subfolder of the note tree and in all its subfolders, also those that
+   * are no notes, for asking the reader before it goes to the trash. Hidden files (starting with a
+   * dot) and what lies in hidden folders are not counted. `undefined` if the folder is gone.
+   */
+  countFilesInNoteTreeFolder(bookId: string, folder: NotePath): Promise<number | undefined>;
+  /**
+   * Moves a note or subfolder of the note tree to the system trash, a subfolder with everything in
+   * it, also files that are no notes. If the open note or the last open note was in it, it is no
+   * longer: watching the note folder does not report it as removed, and the book opens without a
+   * note next time.
+   */
+  trashNoteTreeEntry(bookId: string, entry: NotePath): Promise<NoteTreeTrashing>;
   /**
    * Reads a note and remembers it as the book's last open note. It is the book's open note from
    * now on: watching the note folder reports its changes.
@@ -365,6 +379,20 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
         lastOpenNote: movedPath(book.lastOpenNote, from, to),
       }),
     }));
+  }
+
+  /** Forgets the last open note of a book if it lay in an entry of the note tree that went. */
+  async function forgetLastOpenNoteIn(bookId: string, entry: NotePath): Promise<void> {
+    const libraryPath = await openLibraryPath();
+    const { lastOpenNote } = (await readBookData(libraryPath, bookId)) ?? {};
+    // Written only when it changes: deleting other entries touches no synced file.
+    if (lastOpenNote === undefined || !isInEntry(lastOpenNote, entry)) return;
+    await updateBookData(libraryPath, bookId, (book) =>
+      book.lastOpenNote !== undefined && isInEntry(book.lastOpenNote, entry)
+        ? // Set, not left out: writing the book data keeps the fields it is not given.
+          { ...book, lastOpenNote: undefined }
+        : book,
+    );
   }
 
   /**
@@ -610,6 +638,23 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       });
       if (renaming.status === 'renamed') await moveLastOpenNote(bookId, entry, renaming.path);
       return renaming;
+    },
+
+    countFilesInNoteTreeFolder: async (bookId, folder) =>
+      notes.countFilesIn(await noteFolderOf(bookId), folder),
+
+    async trashNoteTreeEntry(bookId, entry) {
+      // Inside the queue of note access: a check of the open note never reports it removed outside.
+      const trashing = await noteAccess(async (): Promise<NoteTreeTrashing> => {
+        const path = await notes.locateEntryToRemove(await noteFolderOf(bookId), entry);
+        if (path === undefined) return { status: 'notFound' };
+        await moveToTrash(path);
+        const open = openNotes.get(bookId);
+        if (open !== undefined && isInEntry(open.note, entry)) openNotes.delete(bookId);
+        return { status: 'trashed' };
+      });
+      if (trashing.status === 'trashed') await forgetLastOpenNoteIn(bookId, entry);
+      return trashing;
     },
 
     async openNote(bookId, note) {

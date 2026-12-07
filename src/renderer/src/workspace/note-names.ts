@@ -1,9 +1,14 @@
 import type { NotePath } from '../../../shared/api';
 import { withoutNoteExtension } from '../../../shared/note-tree-names';
 
-/** The name of a note or subfolder as the note tree shows it: without folders and `.md`. */
+/** The name of a note or subfolder in its folder, as it is on disk. */
+export function entryNameOf(path: NotePath): string {
+  return path.slice(path.lastIndexOf('/') + 1);
+}
+
+/** The name of a note as the note tree shows it: without folders and `.md`. */
 export function noteNameOf(path: NotePath): string {
-  return withoutNoteExtension(path.slice(path.lastIndexOf('/') + 1));
+  return withoutNoteExtension(entryNameOf(path));
 }
 
 /**

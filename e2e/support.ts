@@ -171,6 +171,21 @@ export async function chooseInContextMenu(app: ElectronApplication, label: strin
   }, label);
 }
 
+/** Replaces the system trash in the main process: items move into the given folder instead. */
+export async function replaceTrashWith(
+  app: ElectronApplication,
+  trashFolder: string,
+): Promise<void> {
+  await app.evaluate(({ shell }, folder) => {
+    const fs = process.getBuiltinModule('node:fs');
+    const path = process.getBuiltinModule('node:path');
+    shell.trashItem = (item) => {
+      fs.renameSync(item, path.join(folder, path.basename(item)));
+      return Promise.resolve();
+    };
+  }, trashFolder);
+}
+
 /** Replaces showing files in the system's file manager: the main process only records them. */
 export async function recordItemsShownInFileManager(app: ElectronApplication): Promise<void> {
   await app.evaluate(({ shell }) => {

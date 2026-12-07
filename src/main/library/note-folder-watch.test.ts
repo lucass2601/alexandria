@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeEpub, type TestEpub } from '../../../test-support/epub';
 import type { NoteFolderChange } from '../../shared/api';
-import { machine, temporaryFolder } from './test-support';
+import { machine, temporaryFolder, testTrash } from './test-support';
 
 const bookId = 'urn:isbn:9783596294312';
 const zauberberg: TestEpub = { identifier: bookId, title: 'Der Zauberberg', creators: ['Mann'] };
@@ -19,7 +19,7 @@ afterEach(() => {
  * `Gedanken.md` open, and the changes reported while the note folder is watched.
  */
 async function watchedBookWithOpenNote() {
-  const library = await machine();
+  const library = await machine({ trash: await testTrash() });
   const libraryPath = await temporaryFolder();
   await library.createNewLibrary(libraryPath);
   await library.addBook(await writeEpub(await temporaryFolder(), 'buch.epub', zauberberg));
@@ -165,6 +165,23 @@ describe('watching the note folder', () => {
       changes,
       expect.objectContaining({ note: 'Einfälle/Fragen.md', content: 'Von außen' }),
     );
+    expect(changes).not.toContainEqual(expect.objectContaining({ kind: 'noteRemovedOutside' }));
+  });
+
+  it('does not report the open note as removed when Alexandria moved it or its folder to the trash', async () => {
+    const { library, changes } = await watchedBookWithOpenNote();
+    await library.createNoteSubfolder(bookId, '', 'Ideen');
+    await library.createNote(bookId, 'Ideen', 'Fragen');
+
+    await library.trashNoteTreeEntry(bookId, 'Gedanken.md');
+    await reported(changes, noteTreeChanged);
+    await library.openNote(bookId, 'Ideen/Fragen.md');
+    await library.trashNoteTreeEntry(bookId, 'Ideen');
+    await reported(changes, noteTreeChanged);
+    changes.splice(0);
+    await library.createNote(bookId, '', 'Danach');
+
+    await reported(changes, noteTreeChanged);
     expect(changes).not.toContainEqual(expect.objectContaining({ kind: 'noteRemovedOutside' }));
   });
 

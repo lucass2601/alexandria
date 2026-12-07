@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import type { NotePath, NoteTreeEntry, NoteTreeTarget } from '../../../shared/api';
 import { withoutNoteExtension } from '../../../shared/note-tree-names';
 import type { EntryKind } from './entry-name-notices';
@@ -50,6 +50,8 @@ interface Props {
   onNewEntry: (kind: EntryKind) => void;
   /** The reader pressed F2 to rename the selected entry. */
   onRenameSelected: () => void;
+  /** The reader pressed Entf (macOS: also Cmd+Backspace) to delete the selected entry. */
+  onDeleteSelected: () => void;
 }
 
 const noteFolder: NoteTreeTarget = { kind: 'noteFolder' };
@@ -60,7 +62,7 @@ const noteFolder: NoteTreeTarget = { kind: 'noteFolder' };
  * and entries renamed, right in the tree.
  */
 export function NoteTree(props: Props) {
-  const { entries, onClick, onRightClick, onNewEntry, onRenameSelected } = props;
+  const { entries, onClick, onRightClick, onNewEntry, onRenameSelected, onDeleteSelected } = props;
 
   function clickOnFreeArea(event: MouseEvent) {
     if (event.target === event.currentTarget) onClick(noteFolder);
@@ -79,10 +81,16 @@ export function NoteTree(props: Props) {
         onRightClick(noteFolder);
       }}
       onKeyDown={(event) => {
-        // F2 renames the selected entry, as in the file explorer, while the tree has the focus.
-        if (event.key !== 'F2' || event.target instanceof HTMLInputElement) return;
-        event.preventDefault();
-        onRenameSelected();
+        // Shortcuts of the file explorer act on the selected entry while the tree has the focus;
+        // in the field for a name, the keys edit the name.
+        if (event.target instanceof HTMLInputElement) return;
+        if (event.key === 'F2') {
+          event.preventDefault();
+          onRenameSelected();
+        } else if (isDeleteShortcut(event)) {
+          event.preventDefault();
+          onDeleteSelected();
+        }
       }}
     >
       <NoteTreeList {...props} folder="" entries={entries} />
@@ -106,6 +114,16 @@ export function NoteTree(props: Props) {
       </div>
     </nav>
   );
+}
+
+/**
+ * Entf; on macOS, whose keyboards mostly lack it, also Cmd+Backspace as in the Finder. Modifiers
+ * belong to other shortcuts.
+ */
+function isDeleteShortcut(event: KeyboardEvent): boolean {
+  const modifiers = [event.altKey, event.ctrlKey, event.metaKey, event.shiftKey];
+  if (event.key === 'Delete') return modifiers.every((pressed) => !pressed);
+  return event.key === 'Backspace' && event.metaKey && !event.altKey && !event.ctrlKey;
 }
 
 function NoteTreeList(props: Props & { folder: NotePath }) {

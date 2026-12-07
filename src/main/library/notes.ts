@@ -164,6 +164,54 @@ async function renameInFolder(folder: string, oldName: string, name: string): Pr
 }
 
 /**
+ * Where a note or subfolder of the note tree lies, to take it away from the tree; `undefined` if it
+ * is gone. Fails for paths that are no entry of the tree, such as the note folder itself.
+ */
+export async function locateEntryToRemove(
+  noteFolder: string,
+  entry: NotePath,
+): Promise<string | undefined> {
+  if (entry === '') throw new Error('The note folder itself is no entry of the tree.');
+  const path = pathIn(noteFolder, entry);
+  const kind = await entryKindAt(path);
+  if (kind === 'folder' || (kind === 'file' && isNoteName(entry))) return path;
+  return undefined;
+}
+
+/**
+ * The number of files in a folder of the note tree and all its subfolders, also those that are no
+ * notes; hidden files and everything in hidden folders are not counted. `undefined` if the folder
+ * is gone.
+ */
+export async function countFilesIn(
+  noteFolder: string,
+  folder: NotePath,
+): Promise<number | undefined> {
+  const path = pathIn(noteFolder, folder);
+  if ((await entryKindAt(path)) !== 'folder') return undefined;
+  try {
+    return await countVisibleFiles(path);
+  } catch (error) {
+    // Deleted outside Alexandria while counting.
+    if (isNoFile(error)) return undefined;
+    throw error;
+  }
+}
+
+async function countVisibleFiles(folder: string): Promise<number> {
+  const entries = await readdir(folder, { withFileTypes: true });
+  const counts = await Promise.all(
+    entries
+      .filter((entry) => !isHidden(entry.name))
+      // A link (symlink) counts as one file, even to a folder: it goes to the trash as one.
+      .map((entry) =>
+        entry.isDirectory() ? countVisibleFiles(join(folder, entry.name)) : Promise.resolve(1),
+      ),
+  );
+  return counts.reduce((sum, count) => sum + count, 0);
+}
+
+/**
  * Where an entry of the note tree lies: a note, a subfolder, or the note folder itself (`''`);
  * `undefined` if it is gone or is no entry of the tree.
  */

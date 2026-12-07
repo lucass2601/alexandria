@@ -1,6 +1,8 @@
 // The note tree like a file explorer: folders open and close and stay so, the entry clicked last is
-// selected, a right-click opens the menu of the system, and entries are renamed in place.
-import { chmod, readdir, stat } from 'node:fs/promises';
+// selected, a right-click opens the menu of the system, entries are renamed in place and deleted
+// into the system trash.
+import { chmod, readdir, readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import {
   editor,
@@ -23,6 +25,7 @@ import {
   launchApp,
   recordItemsShownInFileManager,
   removeTemporaryFolders,
+  replaceTrashWith,
   temporaryFolder,
 } from './support';
 
@@ -33,10 +36,11 @@ const entryMenu = [
   'Neuer Ordner',
   '—',
   'Umbenennen',
+  'Löschen',
   '—',
   'Im Datei-Explorer zeigen',
 ];
-// Nothing to rename there: the free area stands for the note folder itself.
+// Nothing to rename or delete there: the free area stands for the note folder itself.
 const freeAreaMenu = ['Neue Notiz', 'Neuer Ordner', '—', 'Im Datei-Explorer zeigen'];
 
 /** Reads the book with the folders `Figuren` (holding the note `Gregor`) and `Orte` in its tree. */
@@ -418,3 +422,153 @@ test.describe('renaming', () => {
     await app.close();
   });
 });
+
+test.describe('deleting', () => {
+  /** The question whether an entry goes to the trash. */
+  function trashQuestion(window: Page, question: string): Locator {
+    return window.getByRole('dialog', { name: question });
+  }
+
+  /** Reads the book with folders, and the system trash replaced by a folder of the test. */
+  async function readBookWithFoldersAndTrash(appDataPath?: string) {
+    const reading = await readBookWithFolders(appDataPath);
+    const trashFolder = await temporaryFolder();
+    await replaceTrashWith(reading.app, trashFolder);
+    await catchContextMenus(reading.app);
+    return { ...reading, trashFolder };
+  }
+
+  test('a note goes to the trash through the menu, after asking; „Abbrechen“ deletes nothing', async () => {
+    const { app, window, libraryPath, trashFolder } = await readBookWithFoldersAndTrash();
+    const question = trashQuestion(window, '‚Gregor‘ in den Papierkorb legen?');
+
+    await rightClickAndExpectMenu(app, entry(window, 'Gregor'));
+    await chooseInContextMenu(app, 'Löschen');
+    await expect(question).toBeVisible();
+    await question.getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(question).toBeHidden();
+    await expect(entry(window, 'Gregor')).toBeVisible();
+    expect(await readdir(notePath(libraryPath, 'Figuren'))).toEqual(['Gregor.md']);
+    expect(await readdir(trashFolder)).toEqual([]);
+
+    await rightClickAndExpectMenu(app, entry(window, 'Gregor'));
+    await chooseInContextMenu(app, 'Löschen');
+    await question.getByRole('button', { name: 'In den Papierkorb' }).click();
+
+    await expect(entry(window, 'Gregor')).toBeHidden();
+    expect(await readdir(notePath(libraryPath, 'Figuren'))).toEqual([]);
+    expect(await readdir(trashFolder)).toEqual(['Gregor.md']);
+    await app.close();
+  });
+
+  test('a folder goes to the trash with Entf with everything in it, and the question counts all its files but hidden ones', async () => {
+    const { window, app, libraryPath, trashFolder } = await readBookWithFoldersAndTrash();
+    await putIntoNoteFolder(libraryPath, 'Orte/karte.png', 'Bild');
+    await putIntoNoteFolder(libraryPath, 'Orte/Wien/Stephansdom.md', '');
+    await putIntoNoteFolder(libraryPath, 'Orte/.DS_Store', '');
+    await expect(entry(window, 'Stephansdom')).toBeVisible();
+    const question = trashQuestion(window, 'Ordner ‚Orte‘ mit 3 Dateien in den Papierkorb legen?');
+
+    // Selected by a click, which also collapses it.
+    await entry(window, 'Orte').click();
+    await entry(window, 'Orte').press('Delete');
+    await expect(question).toBeVisible();
+    await window.keyboard.press('Escape');
+    await expect(question).toBeHidden();
+    await expect(entry(window, 'Orte')).toBeVisible();
+
+    await entry(window, 'Orte').press('Delete');
+    // „In den Papierkorb“ has the focus: Enter confirms, as in a file explorer.
+    await expect(question.getByRole('button', { name: 'In den Papierkorb' })).toBeFocused();
+    await window.keyboard.press('Enter');
+
+    await expect(entry(window, 'Orte')).toBeHidden();
+    expect(await readdir(trashFolder)).toEqual(['Orte']);
+    expect((await readdir(join(trashFolder, 'Orte'))).sort()).toEqual([
+      '.DS_Store',
+      'Prag.md',
+      'Wien',
+      'karte.png',
+    ]);
+
+    // An empty folder says so.
+    await putIntoNoteFolder(libraryPath, 'Leer/.gitkeep', '');
+    await expect(entry(window, 'Leer')).toBeVisible();
+    await entry(window, 'Leer').click();
+    await entry(window, 'Leer').press('Delete');
+    await expect(
+      trashQuestion(window, 'Leeren Ordner ‚Leer‘ in den Papierkorb legen?'),
+    ).toBeVisible();
+    await app.close();
+  });
+
+  test('when the open note goes to the trash, also with its folder, its input is saved first, the editor shows the notice, and the book opens without it next time', async () => {
+    const appDataPath = await temporaryFolder();
+    const { app, window, trashFolder } = await readBookWithFoldersAndTrash(appDataPath);
+
+    await entry(window, 'Prag').click();
+    await entry(window, 'Prag').press('Delete');
+    await trashQuestion(window, '‚Prag‘ in den Papierkorb legen?')
+      .getByRole('button', { name: 'In den Papierkorb' })
+      .click();
+    await expect(window.getByText('Noch keine Notiz – lege links eine an')).toBeVisible();
+
+    await entry(window, 'Gregor').click();
+    // Right away, while the input is not saved yet.
+    await editor(window).fill('Handlungsreisender');
+    await rightClickAndExpectMenu(app, entry(window, 'Figuren'));
+    await chooseInContextMenu(app, 'Löschen');
+    await trashQuestion(window, 'Ordner ‚Figuren‘ mit 1 Datei in den Papierkorb legen?')
+      .getByRole('button', { name: 'In den Papierkorb' })
+      .click();
+
+    await expect(window.getByText('Noch keine Notiz – lege links eine an')).toBeVisible();
+    await expect(editor(window)).toBeHidden();
+    expect(await noteFileIn(trashFolder, 'Figuren', 'Gregor.md')).toBe('Handlungsreisender');
+    await app.close();
+
+    const restarted = await launchApp(appDataPath);
+    const restartedWindow = await restarted.firstWindow();
+    await openBook(restartedWindow);
+    await expect(restartedWindow.getByText('Noch keine Notiz – lege links eine an')).toBeVisible();
+    await expect(entry(restartedWindow, 'Orte')).toBeVisible();
+    await restarted.close();
+  });
+
+  test('when saving the open note failed, deleting it warns first: „Abbrechen“ keeps it, „Trotzdem löschen“ goes on to the question', async () => {
+    const { app, window, libraryPath, trashFolder } = await readBookWithFoldersAndTrash();
+    await entry(window, 'Gregor').click();
+    await editor(window).fill('Handlungsreisender');
+    await expect
+      .poll(() => noteFile(libraryPath, 'Figuren', 'Gregor.md'))
+      .toBe('Handlungsreisender');
+    await chmod(notePath(libraryPath, 'Figuren'), 0o555);
+    await editor(window).press('End');
+    await editor(window).pressSequentially(' und mehr');
+    await expect(saveStatus(window)).toHaveText('⚠ Nicht gespeichert');
+    const question = trashQuestion(window, '‚Gregor‘ in den Papierkorb legen?');
+
+    await entry(window, 'Gregor').press('Delete');
+    await expect(lossWarning(window)).toBeVisible();
+    await expect(question).toBeHidden();
+    await lossWarning(window).getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(lossWarning(window)).toBeHidden();
+    await expect(question).toBeHidden();
+    await expectTextInEditor(window, 'Handlungsreisender und mehr');
+
+    await entry(window, 'Gregor').press('Delete');
+    // The trash could not take a note out of a read-only folder either.
+    await chmod(notePath(libraryPath, 'Figuren'), 0o755);
+    await lossWarning(window).getByRole('button', { name: 'Trotzdem löschen' }).click();
+    await question.getByRole('button', { name: 'In den Papierkorb' }).click();
+
+    await expect(window.getByText('Noch keine Notiz – lege links eine an')).toBeVisible();
+    expect(await readdir(trashFolder)).toEqual(['Gregor.md']);
+    await app.close();
+  });
+});
+
+/** The content of a file that went to the test's trash. */
+function noteFileIn(trashFolder: string, ...names: string[]): Promise<string> {
+  return readFile(join(trashFolder, ...names), 'utf8');
+}

@@ -34,10 +34,11 @@ import type { ImageDisplay } from './live-preview';
 import { LossWarningDialog } from './LossWarningDialog';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
 import { linkTargetOf } from './note-links';
-import { noteNameOf } from './note-names';
+import { entryNameOf, noteNameOf } from './note-names';
 import { NoteTree, type Naming, type NewEntry, type RenamedEntry } from './NoteTree';
+import { TrashEntryDialog, type TrashedEntry } from './TrashEntryDialog';
 import { useCollapsedFolders } from './use-collapsed-folders';
-import { useOpenNote, type OpenNote } from './use-open-note';
+import { useOpenNote, type EntryFate, type OpenNote } from './use-open-note';
 
 interface Props {
   bookId: string;
@@ -73,7 +74,8 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     warning,
     saveBeforeLeaving,
     open,
-    moveEntry,
+    saveBeforeChanging,
+    changeEntry,
     edit,
     loadFileVersion,
     keepOwnVersion,
@@ -82,7 +84,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   const [tree, setTree] = useState<NoteTreeEntry[]>([]);
   const openPath = note?.path;
   const collapsedFolders = useCollapsedFolders(bookId, openPath, onFailure);
-  const { reveal } = collapsedFolders;
+  const { reveal, removed: forgetFoldersIn } = collapsedFolders;
   // The entry the reader clicked last: the note opening with the book until they click one.
   const [selected, setSelected] = useState<NoteTreeTarget>(() =>
     lastOpenNote === undefined ? noteFolder : { kind: 'note', path: lastOpenNote },
@@ -91,6 +93,8 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   const [renamedEntry, setRenamedEntry] = useState<RenamedEntry>();
   // Why the library module refused the name the reader confirmed last.
   const [namingRefusal, setNamingRefusal] = useState<string>();
+  // The question whether an entry goes to the trash, while the reader has not answered it.
+  const [trashQuestion, setTrashQuestion] = useState<TrashQuestion>();
   const editorRef = useRef<NoteEditorHandle>(null);
   // A note just created: the editor takes the focus once it shows it.
   const focusEditorFor = useRef<NotePath>(undefined);
@@ -164,6 +168,59 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     setNamingRefusal(undefined);
   }, []);
 
+  /** Asks the reader whether an entry goes to the trash. Resolves `true` if it does. */
+  const askToTrash = useCallback(
+    (entry: TrashedEntry) =>
+      new Promise<boolean>((resolve) => {
+        setTrashQuestion({
+          entry,
+          answer: (trash) => {
+            setTrashQuestion(undefined);
+            resolve(trash);
+          },
+        });
+      }),
+    [],
+  );
+
+  /**
+   * Moves a note or subfolder to the system trash after asking the reader. If the open note is in
+   * it, it is saved first, and the reader is warned before the question if their input would get
+   * lost; once it is gone, the editor shows no note.
+   */
+  const deleteEntry = useCallback(
+    async (target: NoteTreeTarget) => {
+      if (target.kind === 'noteFolder') return;
+      const { path } = target;
+      try {
+        if (!(await saveBeforeChanging(path, 'deleteEntry'))) return;
+        let entry: TrashedEntry;
+        if (target.kind === 'note') {
+          entry = { kind: 'note', name: noteNameOf(path) };
+        } else {
+          const fileCount = await window.alexandria.countFilesInNoteTreeFolder(bookId, path);
+          // Gone outside Alexandria in the meantime: the tree follows.
+          if (fileCount === undefined) {
+            await reloadTree();
+            return;
+          }
+          entry = { kind: 'folder', name: entryNameOf(path), fileCount };
+        }
+        if (!(await askToTrash(entry))) return;
+        const trashing = await changeEntry(
+          path,
+          () => window.alexandria.trashNoteTreeEntry(bookId, path),
+          (trashed): EntryFate => (trashed.status === 'trashed' ? gone : unchanged),
+        );
+        if (trashing.status === 'trashed') forgetFoldersIn(path);
+        await reloadTree();
+      } catch (error) {
+        onFailure(error);
+      }
+    },
+    [bookId, saveBeforeChanging, changeEntry, askToTrash, forgetFoldersIn, reloadTree, onFailure],
+  );
+
   // What the reader chose in the menu of the tree, which the main process shows.
   useEffect(
     () =>
@@ -178,9 +235,12 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
             return;
           case 'rename':
             startRenaming(choice.target);
+            return;
+          case 'delete':
+            void deleteEntry(choice.target);
         }
       }),
-    [bookId, startNaming, startRenaming],
+    [bookId, startNaming, startRenaming, deleteEntry],
   );
 
   useImperativeHandle(
@@ -291,9 +351,13 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     }
     const { kind, path } = entry;
     try {
-      const renaming = await moveEntry(
+      if (!(await saveBeforeChanging(path, 'renameEntry'))) {
+        // „Abbrechen“ in the warning: the entry keeps its name.
+        stopNaming();
+        return true;
+      }
+      const renaming = await changeEntry(
         path,
-        'renameEntry',
         async () => {
           const renamed = await window.alexandria.renameNoteTreeEntry(bookId, path, name);
           if (renamed.status === 'renamed') {
@@ -307,9 +371,10 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
           }
           return renamed;
         },
-        (renamed) => (renamed.status === 'renamed' ? renamed.path : undefined),
+        (renamed): EntryFate =>
+          renamed.status === 'renamed' ? { kind: 'movedTo', path: renamed.path } : unchanged,
       );
-      switch (renaming?.status) {
+      switch (renaming.status) {
         case 'invalidName':
           setNamingRefusal(invalidNameNotice);
           return false;
@@ -320,10 +385,8 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
           stopNaming();
           await reloadTree();
           return true;
-        // Gone outside Alexandria in the meantime, and the tree is about to follow; or the
-        // reader chose „Abbrechen“ in the warning, and the entry keeps its name.
+        // Gone outside Alexandria in the meantime, and the tree is about to follow.
         case 'notFound':
-        case undefined:
           stopNaming();
           return true;
       }
@@ -373,6 +436,9 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
         onRenameSelected={() => {
           startRenaming(selected);
         }}
+        onDeleteSelected={() => {
+          void deleteEntry(selected);
+        }}
       />
       <div className="note-editor">
         {note === undefined ? (
@@ -412,6 +478,17 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
           {editorNotice}
         </p>
       </div>
+      {trashQuestion !== undefined && (
+        <TrashEntryDialog
+          entry={trashQuestion.entry}
+          onTrash={() => {
+            trashQuestion.answer(true);
+          }}
+          onCancel={() => {
+            trashQuestion.answer(false);
+          }}
+        />
+      )}
       {warning !== undefined && <LossWarningDialog warning={warning} />}
     </section>
   );
@@ -487,6 +564,15 @@ function useBriefNotice(): [string | undefined, (notice: string) => void] {
 
 const noteFolder: NoteTreeTarget = { kind: 'noteFolder' };
 
+const gone: EntryFate = { kind: 'gone' };
+const unchanged: EntryFate = { kind: 'unchanged' };
+
+/** The question whether an entry of the tree goes to the trash, and how the reader answers it. */
+interface TrashQuestion {
+  entry: TrashedEntry;
+  answer: (trash: boolean) => void;
+}
+
 /**
  * Where new entries go when the reader acts on an entry of the tree: into a folder, into the
  * folder of a note, or to the top.
@@ -504,7 +590,7 @@ function folderForNewEntries(target: NoteTreeTarget): NotePath {
 
 /** Whether the reader typed the name the entry has, so that renaming changes nothing. */
 function keepsItsName({ kind, path }: RenamedEntry, typed: string): boolean {
-  const name = path.slice(path.lastIndexOf('/') + 1);
+  const name = entryNameOf(path);
   const naming =
     kind === 'note' ? noteFileName(typed, name.slice(-noteExtension.length)) : subfolderName(typed);
   return naming.status === 'valid' && naming.name === name;

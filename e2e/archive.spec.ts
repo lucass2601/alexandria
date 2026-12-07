@@ -7,6 +7,7 @@ import {
   bookInLibrary,
   launchWithNewLibrary,
   removeTemporaryFolders,
+  replaceTrashWith,
   temporaryFolder,
 } from './support';
 
@@ -53,18 +54,6 @@ function faustInArchive(window: Page) {
     .getByRole('list', { name: 'Archiv-Einträge' })
     .getByRole('listitem')
     .filter({ hasText: 'Faust' });
-}
-
-/** Replaces the system trash in the main process: items move into the given folder instead. */
-async function replaceTrashWith(app: ElectronApplication, trashFolder: string): Promise<void> {
-  await app.evaluate(({ shell }, folder) => {
-    const fs = process.getBuiltinModule('node:fs');
-    const path = process.getBuiltinModule('node:path');
-    shell.trashItem = (item) => {
-      fs.renameSync(item, path.join(folder, path.basename(item)));
-      return Promise.resolve();
-    };
-  }, trashFolder);
 }
 
 test('the archive link shows the number of archive entries and leads to the archive view', async () => {

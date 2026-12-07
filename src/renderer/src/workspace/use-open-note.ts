@@ -46,9 +46,19 @@ type PendingInput = Extract<EditorContent, { status: 'unsaved' | 'saveFailed' }>
 
 /**
  * What the reader is about to do that leaves the open note behind, or takes it away from where it
- * is: renaming it or a folder it lies in. Moving and deleting will join them.
+ * is: renaming or deleting it or a folder it lies in. Moving will join them.
  */
-export type LeavingAction = 'closeApp' | 'leaveReadingView' | 'openOtherNote' | 'renameEntry';
+export type LeavingAction =
+  'closeApp' | 'leaveReadingView' | 'openOtherNote' | 'renameEntry' | 'deleteEntry';
+
+/** What became of an entry of the note tree the reader renamed, moved or deleted. */
+export type EntryFate =
+  /** It is at `path` now; the same path if it did not move. */
+  | { kind: 'movedTo'; path: NotePath }
+  /** It went to the trash. */
+  | { kind: 'gone' }
+  /** It stayed where it was, e.g. because the name was refused. */
+  | { kind: 'unchanged' };
 
 /**
  * A warning that the reader's input in the open note would get lost if they went on: saving it
@@ -89,18 +99,22 @@ export interface OpenNoteControls {
    */
   open: (path: NotePath) => Promise<boolean>;
   /**
-   * Renames or moves an entry of the note tree with `move`. If the open note is the entry or lies
-   * in it, saves it at once first and asks the reader like {@link saveBeforeLeaving} if their input
-   * would get lost; no save runs while the entry moves, and the open note follows it to the path
-   * `newPathOf` gives (`undefined`: it did not move). Resolves `undefined` if the reader chose
-   * „Abbrechen“; then nothing moved.
+   * Before the reader renames, moves or deletes an entry of the note tree: if the open note is the
+   * entry or lies in it, saves it at once and asks the reader like {@link saveBeforeLeaving} if
+   * their input would get lost. Resolves `false` if they chose „Abbrechen“.
    */
-  moveEntry: <T>(
+  saveBeforeChanging: (entry: NotePath, action: LeavingAction) => Promise<boolean>;
+  /**
+   * Renames, moves or deletes an entry of the note tree with `change`, after
+   * {@link saveBeforeChanging}. No save runs meanwhile. If the open note is the entry or lies in
+   * it, it follows the entry to its new path, or closes once the entry is gone (the editor shows
+   * no note then), as `fateOf` tells.
+   */
+  changeEntry: <T>(
     entry: NotePath,
-    action: LeavingAction,
-    move: () => Promise<T>,
-    newPathOf: (moved: T) => NotePath | undefined,
-  ) => Promise<T | undefined>;
+    change: () => Promise<T>,
+    fateOf: (changed: T) => EntryFate,
+  ) => Promise<T>;
   /** The reader changed the content; it is saved about a second after the last change. */
   edit: (content: string) => void;
   /** Resolves a conflict: the editor shows the note as it is in the file. */
@@ -215,31 +229,41 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
     [bookId, saveBeforeLeaving, onFailure, show],
   );
 
-  const moveEntry = useCallback(
+  const saveBeforeChanging = useCallback(
+    async (entry: NotePath, action: LeavingAction): Promise<boolean> =>
+      !isIn(current.current, entry) || saveBeforeLeaving(action),
+    [saveBeforeLeaving],
+  );
+
+  const changeEntry = useCallback(
     async <T>(
       entry: NotePath,
-      action: LeavingAction,
-      move: () => Promise<T>,
-      newPathOf: (moved: T) => NotePath | undefined,
-    ): Promise<T | undefined> => {
-      if (isIn(current.current, entry) && !(await saveBeforeLeaving(action))) return undefined;
+      change: () => Promise<T>,
+      fateOf: (changed: T) => EntryFate,
+    ): Promise<T> => {
       // In the queue of saves: a save of the old path would find the note gone.
-      const moving = saving.current.then(async () => {
-        const moved = await move();
-        const to = newPathOf(moved);
+      const changing = saving.current.then(async () => {
+        const changed = await change();
+        const fate = fateOf(changed);
         const now = current.current;
-        if (to !== undefined && now !== undefined && isIn(now, entry)) {
-          show({ ...now, path: movedPath(now.path, entry, to) });
+        if (now !== undefined && isIn(now, entry)) {
+          if (fate.kind === 'movedTo') {
+            show({ ...now, path: movedPath(now.path, entry, fate.path) });
+          } else if (fate.kind === 'gone') {
+            // The reader agreed to give up anything not saved: no try is left to make.
+            clearTimeout(savingTimer.current);
+            show(undefined);
+          }
         }
-        return moved;
+        return changed;
       });
-      saving.current = moving.then(
+      saving.current = changing.then(
         () => undefined,
         () => undefined,
       );
-      return moving;
+      return changing;
     },
-    [saveBeforeLeaving, show],
+    [show],
   );
 
   const edit = useCallback(
@@ -324,7 +348,8 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
     warning,
     saveBeforeLeaving,
     open,
-    moveEntry,
+    saveBeforeChanging,
+    changeEntry,
     edit,
     loadFileVersion,
     keepOwnVersion,

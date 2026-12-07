@@ -148,9 +148,9 @@ export type NoteTreeTarget =
 
 /**
  * What the reader can choose in the menu of the note tree that the renderer carries out. Renaming
- * is offered for subfolders and notes only, not for the free area.
+ * and deleting are offered for subfolders and notes only, not for the free area.
  */
-export type NoteTreeCommand = 'newNote' | 'newFolder' | 'rename';
+export type NoteTreeCommand = 'newNote' | 'newFolder' | 'rename' | 'delete';
 
 /** The reader chose a command in the menu of the note tree (see `showNoteTreeMenu`). */
 export interface NoteTreeMenuChoice {
@@ -177,6 +177,13 @@ export type NoteTreeRenaming =
   /** The folder of the entry already holds another one of that name. Nothing changed. */
   | { status: 'nameTaken' }
   /** The entry is gone, e.g. deleted or moved outside Alexandria. */
+  | { status: 'notFound' };
+
+/** Result of moving a note or subfolder of the note tree to the system trash. */
+export type NoteTreeTrashing =
+  /** In the trash, a subfolder with everything in it. */
+  | { status: 'trashed' }
+  /** The entry is gone, e.g. deleted or moved outside Alexandria. Nothing changed. */
   | { status: 'notFound' };
 
 /**
@@ -285,6 +292,17 @@ export interface AlexandriaApi {
    * note follow, also when a folder they lie in is renamed.
    */
   renameNoteTreeEntry(bookId: string, entry: NotePath, name: string): Promise<NoteTreeRenaming>;
+  /**
+   * The number of files in a subfolder of the note tree, in all its subfolders too, also those
+   * that are no notes; hidden ones (starting with a dot) are not counted. `undefined` if the
+   * folder is gone.
+   */
+  countFilesInNoteTreeFolder(bookId: string, folder: NotePath): Promise<number | undefined>;
+  /**
+   * Moves a note or subfolder of the note tree to the system trash, a subfolder with everything in
+   * it. If the last open note was in it, the book opens without one next time.
+   */
+  trashNoteTreeEntry(bookId: string, entry: NotePath): Promise<NoteTreeTrashing>;
   /** Reads a note and remembers it as the book's last open note. */
   openNote(bookId: string, note: NotePath): Promise<NoteOpening>;
   /**
@@ -359,6 +377,8 @@ export const alexandriaApiMethods = [
   'createNote',
   'createNoteSubfolder',
   'renameNoteTreeEntry',
+  'countFilesInNoteTreeFolder',
+  'trashNoteTreeEntry',
   'openNote',
   'saveNote',
   'watchNoteFolder',

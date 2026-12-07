@@ -6,7 +6,7 @@ export type NoteTreeMenuItem = NoteTreeCommand | 'showInFileManager';
 
 /**
  * Shows the system's context menu of the note tree in the window, for what the reader
- * right-clicked: a subfolder or a note can also be renamed, the free area cannot. What a command
+ * right-clicked: a subfolder or a note can also be renamed and deleted, the free area cannot. What a command
  * acts on is up to the caller.
  */
 export function popUpNoteTreeMenu(
@@ -23,7 +23,9 @@ export function popUpNoteTreeMenu(
     };
   }
   const forEntry: MenuItemConstructorOptions[] =
-    target.kind === 'noteFolder' ? [] : [{ type: 'separator' }, item('Umbenennen', 'rename')];
+    target.kind === 'noteFolder'
+      ? []
+      : [{ type: 'separator' }, item('Umbenennen', 'rename'), item('Löschen', 'delete')];
   Menu.buildFromTemplate([
     item('Neue Notiz', 'newNote'),
     item('Neuer Ordner', 'newFolder'),

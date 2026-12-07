@@ -457,3 +457,23 @@ Notes for next iterations:
 - #34 move: library move can reuse renameEntry's taken check + openNotes/lastOpenNote following (movedPath); renderer useOpenNote.moveEntry + collapsedFolders.moved as is.
 - A failing rename (e.g. EACCES, EBUSY) goes to the global failure banner (onFailure).
 - QA by hand: case-only rename (`kapitel` -> `Kapitel`) on NTFS/APFS, rename inside a synced folder (OneDrive/iCloud), F2 on macOS (Fn+F2 on laptops), selected name in the field, look of the notice under the field, blur-confirm when clicking into the editor, renaming the open note while typing, Windows Explorer holding a folder open (EBUSY -> failure banner).
+
+## #33 Notizbaum: Löschen in den Papierkorb (2026-12-07) — done
+Why picked: system trash + open note + loss warning + last open note = integration point; #24/#28 standard features, #34 (drag) builds on the same entry-change path.
+Built:
+- Library module: countFilesInNoteTreeFolder(bookId, folder) -> number | undefined (gone / no folder); recursive, files of any kind, hidden files and everything in hidden folders not counted, a symlink counts as one file (not followed). trashNoteTreeEntry(bookId, entry) -> trashed | notFound: notes.locateEntryToRemove (folder or .md file; '' / hidden / `..` throw) -> moveToTrash (injected, app: shell.trashItem). Inside noteAccess: open note in entry dropped from openNotes (watcher never reports noteRemovedOutside). lastOpenNote reset (forgetLastOpenNoteIn, written only if affected; set to undefined explicitly because writeBookData merges with the stored fields).
+- shared/api: NoteTreeTrashing, NoteTreeCommand + 'delete', the two API methods. Menu: „Löschen“ after „Umbenennen“ (entry targets only).
+- useOpenNote: moveEntry split into saveBeforeChanging(entry, action) (save + loss warning only if open note in entry) and changeEntry(entry, change, fateOf) with EntryFate movedTo{path} | gone | unchanged (in the saving queue; gone -> clear timer + no note). Rename uses both now. LeavingAction 'deleteEntry' („Trotzdem löschen“).
+- Workspace.deleteEntry: saveBeforeChanging -> (folder) count files (gone -> reload tree) -> TrashEntryDialog -> changeEntry(trash) -> collapsedFolders.removed(path) -> reloadTree (selection falls back to noteFolder). Order as in ticket: loss warning before the question.
+- TrashEntryDialog: „‚Name‘ in den Papierkorb legen?“ / „Ordner ‚Name‘ mit n Dateien …“ (1 Datei, 0 -> „Leeren Ordner ‚Name‘ …“), mute hint, [Abbrechen] [In den Papierkorb] (danger). Decision: „In den Papierkorb“ has initial focus (recoverable, Entf+Enter like a file explorer), Escape cancels. Other delete dialogs (archive „endgültig“) keep Abbrechen focused.
+- NoteTree: Entf (no modifiers) or Cmd+Backspace (macOS keyboards mostly lack Entf; Finder shortcut) on nav keydown, not in inputs.
+- use-collapsed-folders.removed(entry): forgets collapsed folders in a trashed entry.
+- note-names.ts: entryNameOf(path) (last segment); noteNameOf uses it (doc now says notes only: it strips .md, wrong for a folder named x.md).
+- e2e: replaceTrashWith moved archive.spec -> support.ts.
+- GLOSSARY: Papierkorb.
+- Tests: trash-note-tree-entry.test.ts (9: count incl. subfolders / non-notes / hidden files + hidden folders / gone / not a folder / `..`; trash note + folder with everything; notFound / hidden / '' / `..`; last open note reset for note + folder, kept for others incl. prefix `Fig`). note-folder-watch: trashing open note + its folder -> no noteRemovedOutside. e2e note-tree.spec deleting (4: menu + Abbrechen/In den Papierkorb; Entf on folder, count 3 without .DS_Store, Escape, focus + Enter, trash has all incl. hidden, empty folder question; open note trashed directly + via folder with unsaved input -> saved first (file in trash has input), notice, restart without note; failed save -> warning Abbrechen / Trotzdem löschen -> question). Mutation-checked: openNotes drop, lastOpenNote undefined, editor closing on gone.
+- `npm run check` green: unit 237/237, e2e 88/88.
+Notes for next iterations:
+- #34 move: library move like renameEntry (taken check, openNotes/lastOpenNote follow via movedPath); renderer: saveBeforeChanging(path, 'moveEntry') + changeEntry(..., movedTo) + collapsedFolders.moved; add 'moveEntry' to LeavingAction + label „Trotzdem verschieben“.
+- A failing trash (e.g. Linux without trash, EBUSY on Windows) goes to the global failure banner.
+- QA by hand: real system trash on Windows/macOS (item restorable from there, folder with images), Entf on Windows, Cmd+Backspace and Fn+Delete on macOS, look of the question dialog, synced folder (OneDrive/iCloud) trash behavior, deleting the open note while typing.

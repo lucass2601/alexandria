@@ -51,6 +51,11 @@ Ein Ordner im **Archiv** für genau ein entferntes **Buch**, benannt nach seinem
 _Code_: `archiveEntry`
 _Avoid_: Backup, Sicherung
 
+**Papierkorb**:
+Der Papierkorb des Systems, nicht der **Bibliothek**. Was Alexandria löscht (**Notizen** und Unterordner im **Notizbaum**, **Notizordner** beim Entfernen eines **Buchs**, **Archiv-Einträge**), landet dort, damit der Nutzer es zurückholen kann; Alexandria löscht nie endgültig. Vorher fragt Alexandria immer nach.
+_Code_: `trash`, `moveToTrash`
+_Avoid_: Archiv, endgültig löschen
+
 ## Notizen
 
 **Notizordner**:
