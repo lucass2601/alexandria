@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NoteFolderChange, NotePath, NoteSaving, NoteVersion } from '../../../shared/api';
+import { isInEntry, movedPath } from '../../../shared/note-tree-names';
 import { noteNameOf } from './note-names';
 
 /** How long after the reader's last input the note is saved. */
@@ -44,10 +45,10 @@ export type OpenNote = Exclude<EditorContent, { status: 'removed' }>;
 type PendingInput = Extract<EditorContent, { status: 'unsaved' | 'saveFailed' }>;
 
 /**
- * What the reader is about to do that leaves the open note behind. Renaming, moving and deleting
- * the open note will join them.
+ * What the reader is about to do that leaves the open note behind, or takes it away from where it
+ * is: renaming it or a folder it lies in. Moving and deleting will join them.
  */
-export type LeavingAction = 'closeApp' | 'leaveReadingView' | 'openOtherNote';
+export type LeavingAction = 'closeApp' | 'leaveReadingView' | 'openOtherNote' | 'renameEntry';
 
 /**
  * A warning that the reader's input in the open note would get lost if they went on: saving it
@@ -68,6 +69,11 @@ export interface LossWarning {
 export interface OpenNoteControls {
   /** What the editor shows; `undefined` while no note is open. */
   content: EditorContent | undefined;
+  /**
+   * Changes whenever another note opens, but not when the open note is renamed or moved: the
+   * editor starts anew, with its own undo history, only for another note.
+   */
+  openingId: number;
   /** The warning the reader has to answer; `undefined` while there is none. */
   warning: LossWarning | undefined;
   /**
@@ -82,6 +88,19 @@ export interface OpenNoteControls {
    * chose to stay.
    */
   open: (path: NotePath) => Promise<boolean>;
+  /**
+   * Renames or moves an entry of the note tree with `move`. If the open note is the entry or lies
+   * in it, saves it at once first and asks the reader like {@link saveBeforeLeaving} if their input
+   * would get lost; no save runs while the entry moves, and the open note follows it to the path
+   * `newPathOf` gives (`undefined`: it did not move). Resolves `undefined` if the reader chose
+   * „Abbrechen“; then nothing moved.
+   */
+  moveEntry: <T>(
+    entry: NotePath,
+    action: LeavingAction,
+    move: () => Promise<T>,
+    newPathOf: (moved: T) => NotePath | undefined,
+  ) => Promise<T | undefined>;
   /** The reader changed the content; it is saved about a second after the last change. */
   edit: (content: string) => void;
   /** Resolves a conflict: the editor shows the note as it is in the file. */
@@ -98,6 +117,7 @@ export interface OpenNoteControls {
  */
 export function useOpenNote(bookId: string, onFailure: (error: unknown) => void): OpenNoteControls {
   const [shown, setShown] = useState<EditorContent>();
+  const [openingId, setOpeningId] = useState(0);
   // The same as `shown`, but kept outside of React state, so that saving on leaving or closing
   // sees the latest input.
   const current = useRef<EditorContent>(undefined);
@@ -181,6 +201,7 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
       if (!(await saveBeforeLeaving('openOtherNote'))) return false;
       try {
         const opening = await window.alexandria.openNote(bookId, path);
+        if (current.current?.path !== path) setOpeningId((id) => id + 1);
         show(
           opening.status === 'opened'
             ? { status: 'saved', path, content: opening.content, version: opening.version }
@@ -192,6 +213,33 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
       return true;
     },
     [bookId, saveBeforeLeaving, onFailure, show],
+  );
+
+  const moveEntry = useCallback(
+    async <T>(
+      entry: NotePath,
+      action: LeavingAction,
+      move: () => Promise<T>,
+      newPathOf: (moved: T) => NotePath | undefined,
+    ): Promise<T | undefined> => {
+      if (isIn(current.current, entry) && !(await saveBeforeLeaving(action))) return undefined;
+      // In the queue of saves: a save of the old path would find the note gone.
+      const moving = saving.current.then(async () => {
+        const moved = await move();
+        const to = newPathOf(moved);
+        const now = current.current;
+        if (to !== undefined && now !== undefined && isIn(now, entry)) {
+          show({ ...now, path: movedPath(now.path, entry, to) });
+        }
+        return moved;
+      });
+      saving.current = moving.then(
+        () => undefined,
+        () => undefined,
+      );
+      return moving;
+    },
+    [saveBeforeLeaving, show],
   );
 
   const edit = useCallback(
@@ -272,9 +320,11 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
 
   return {
     content: shown,
+    openingId,
     warning,
     saveBeforeLeaving,
     open,
+    moveEntry,
     edit,
     loadFileVersion,
     keepOwnVersion,
@@ -289,6 +339,11 @@ function isSaveShortcut(event: KeyboardEvent): boolean {
     !event.shiftKey &&
     event.key.toLowerCase() === 's'
   );
+}
+
+/** Whether the editor shows the note at `entry` or one in the folder at `entry`. */
+function isIn(content: EditorContent | undefined, entry: NotePath): boolean {
+  return content !== undefined && isInEntry(content.path, entry);
 }
 
 function hasPendingInput(content: EditorContent | undefined): content is PendingInput {

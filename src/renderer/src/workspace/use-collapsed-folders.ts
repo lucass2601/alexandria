@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotePath } from '../../../shared/api';
-import { folderOf, foldersOnTheWayTo } from './note-names';
+import { folderOf, movedPath } from '../../../shared/note-tree-names';
+import { foldersOnTheWayTo } from './note-names';
 
 /** The folders of the note tree the reader collapsed, and what changes them. */
 export interface CollapsedFolders {
@@ -14,11 +15,17 @@ export interface CollapsedFolders {
   toggle: (folder: NotePath) => void;
   /** Opens a folder and all folders it lies in, so that it shows. */
   reveal: (folder: NotePath) => void;
+  /**
+   * An entry of the tree was renamed or moved from `from` to `to`: collapsed folders in it stay
+   * collapsed at their new place. The open note following it does not open its folder.
+   */
+  moved: (from: NotePath, to: NotePath) => void;
 }
 
 /**
  * The folders of a book's note tree the reader collapsed, remembered on this machine. The folder
- * of the open note opens whenever the note opens, also when it opens with the book.
+ * of the open note opens whenever another note opens, also when it opens with the book, but not
+ * when the open note is renamed or moved.
  */
 export function useCollapsedFolders(
   bookId: string,
@@ -64,6 +71,19 @@ export function useCollapsedFolders(
     [change],
   );
 
+  const moved = useCallback(
+    (from: NotePath, to: NotePath) => {
+      if (openNoteNow.current !== undefined) {
+        openNoteNow.current = movedPath(openNoteNow.current, from, to);
+      }
+      if (!loadedNow.current) return;
+      const changed = new Set([...current.current].map((folder) => movedPath(folder, from, to)));
+      if ([...changed].every((folder) => current.current.has(folder))) return;
+      change(changed);
+    },
+    [change],
+  );
+
   useEffect(() => {
     let stillShown = true;
     function show(folders: ReadonlySet<NotePath>) {
@@ -91,9 +111,11 @@ export function useCollapsedFolders(
   }, [bookId, reveal, onFailure]);
 
   useEffect(() => {
+    // Known already: the open note followed its renamed or moved folder (see `moved`).
+    if (openNote === openNoteNow.current) return;
     openNoteNow.current = openNote;
     if (openNote !== undefined) reveal(folderOf(openNote));
   }, [openNote, reveal]);
 
-  return { collapsed, loaded, toggle, reveal };
+  return { collapsed, loaded, toggle, reveal, moved };
 }

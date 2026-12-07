@@ -73,6 +73,11 @@ Der zuletzt angeklickte Eintrag des **Notizbaums**, ein Unterordner oder eine **
 _Code_: `selected`
 _Avoid_: Fokus, Markierung
 
+**Namensregeln** (im **Notizbaum**):
+Was ein Name für eine **Notiz** oder einen Unterordner sein darf, beim Anlegen, Umbenennen und Verschieben gleich: nicht leer, ohne `/ \ : * ? " < > |` und Steuerzeichen, kein unter Windows reservierter Name, kein Punkt am Ende und keiner am Anfang (sonst wäre der Eintrag unsichtbar). Grund: Die **Bibliothek** wird zwischen Windows und macOS synchronisiert (ADR 0008). Ein Name ist **vergeben**, wenn ein anderer Eintrag im selben Ordner ihn ohne Beachtung der Groß- und Kleinschreibung trägt; Alexandria nummeriert dann nie still um und überschreibt nie. Die Endung `.md` gehört nicht zum Namen, den der Nutzer sieht und tippt.
+_Code_: `noteFileName`, `subfolderName`, `isSameName`
+_Avoid_: Dateinamen-Validierung
+
 **Arbeitsbereich**:
 Der Teil der Leseansicht rechts neben dem Buchtext, mit dem **Notizbaum** des **Buchs** und dem Editor für die offene **Notiz**.
 _Code_: `workspace`

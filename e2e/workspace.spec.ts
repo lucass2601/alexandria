@@ -217,10 +217,12 @@ test('subfolders: a new entry goes into the selected folder, folders open and cl
   await expect(tree.getByRole('button', { name: 'Gregor' })).toBeVisible();
 
   await createNote(window, 'gregor');
-  await expect(window.getByText('Diesen Namen gibt es hier schon')).toBeVisible();
+  await expect(window.getByText('Dort gibt es schon ‚gregor‘')).toBeVisible();
   await window.getByRole('textbox', { name: 'Name der neuen Notiz' }).fill('Wer?');
   await window.getByRole('textbox', { name: 'Name der neuen Notiz' }).press('Enter');
-  await expect(window.getByText('Dieser Name geht nicht')).toBeVisible();
+  await expect(
+    window.getByText('Ein Name darf keines dieser Zeichen enthalten: / \\ : * ? " < > |'),
+  ).toBeVisible();
   await app.close();
 });
 

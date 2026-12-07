@@ -146,8 +146,11 @@ export type NoteTreeEntry =
 export type NoteTreeTarget =
   { kind: 'folder'; path: NotePath } | { kind: 'note'; path: NotePath } | { kind: 'noteFolder' };
 
-/** What the reader can choose in the menu of the note tree that the renderer carries out. */
-export type NoteTreeCommand = 'newNote' | 'newFolder';
+/**
+ * What the reader can choose in the menu of the note tree that the renderer carries out. Renaming
+ * is offered for subfolders and notes only, not for the free area.
+ */
+export type NoteTreeCommand = 'newNote' | 'newFolder' | 'rename';
 
 /** The reader chose a command in the menu of the note tree (see `showNoteTreeMenu`). */
 export interface NoteTreeMenuChoice {
@@ -164,6 +167,17 @@ export type NoteTreeCreation =
   | { status: 'invalidName' }
   /** The folder already holds an entry of that name. Nothing was created. */
   | { status: 'nameTaken' };
+
+/** Result of renaming a note or subfolder in the note tree. */
+export type NoteTreeRenaming =
+  /** Renamed; `path` is where the entry is now. The same path if the name did not change. */
+  | { status: 'renamed'; path: NotePath }
+  /** Windows or macOS would not accept the name, or the entry would be hidden. Nothing changed. */
+  | { status: 'invalidName' }
+  /** The folder of the entry already holds another one of that name. Nothing changed. */
+  | { status: 'nameTaken' }
+  /** The entry is gone, e.g. deleted or moved outside Alexandria. */
+  | { status: 'notFound' };
 
 /**
  * Identifies one content of a note file (a hash of it). Saving a note names the version it
@@ -265,6 +279,12 @@ export interface AlexandriaApi {
   createNote(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
   /** Creates an empty subfolder in a folder of the note tree. */
   createNoteSubfolder(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
+  /**
+   * Renames a note or subfolder of the note tree; for a note, `name` is without `.md`. Refuses
+   * a name another entry of its folder has in any letter case. The open note and the last open
+   * note follow, also when a folder they lie in is renamed.
+   */
+  renameNoteTreeEntry(bookId: string, entry: NotePath, name: string): Promise<NoteTreeRenaming>;
   /** Reads a note and remembers it as the book's last open note. */
   openNote(bookId: string, note: NotePath): Promise<NoteOpening>;
   /**
@@ -338,6 +358,7 @@ export const alexandriaApiMethods = [
   'readNoteTree',
   'createNote',
   'createNoteSubfolder',
+  'renameNoteTreeEntry',
   'openNote',
   'saveNote',
   'watchNoteFolder',

@@ -15,13 +15,27 @@ import type {
   NoteTreeTarget,
 } from '../../../shared/api';
 import { noteImageUrl } from '../../../shared/note-images';
+import {
+  folderOf,
+  isNoteName,
+  movedPath,
+  noteExtension,
+  noteFileName,
+  subfolderName,
+} from '../../../shared/note-tree-names';
 import { ConflictDialog } from './ConflictDialog';
+import {
+  invalidNameNotice,
+  nameTakenNotice,
+  typedNameNotice,
+  type EntryKind,
+} from './entry-name-notices';
 import type { ImageDisplay } from './live-preview';
 import { LossWarningDialog } from './LossWarningDialog';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
 import { linkTargetOf } from './note-links';
-import { folderOf, isNoteName, noteNameOf } from './note-names';
-import { NoteTree, type NewEntry, type NewEntryKind } from './NoteTree';
+import { noteNameOf } from './note-names';
+import { NoteTree, type Naming, type NewEntry, type RenamedEntry } from './NoteTree';
 import { useCollapsedFolders } from './use-collapsed-folders';
 import { useOpenNote, type OpenNote } from './use-open-note';
 
@@ -42,9 +56,6 @@ export interface WorkspaceHandle {
   saveBeforeLeaving: () => Promise<boolean>;
 }
 
-const invalidNameNotice =
-  'Dieser Name geht nicht: bitte ohne / \\ : * ? " < > | und Punkt am Anfang.';
-const nameTakenNotice = 'Diesen Namen gibt es hier schon.';
 const noteNotFoundNotice = 'Notiz nicht gefunden';
 
 /** How long a brief notice in the editor stays. */
@@ -56,8 +67,17 @@ const briefNoticeMilliseconds = 3000;
  * folder outside Alexandria at once.
  */
 export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
-  const { content, warning, saveBeforeLeaving, open, edit, loadFileVersion, keepOwnVersion } =
-    useOpenNote(bookId, onFailure);
+  const {
+    content,
+    openingId,
+    warning,
+    saveBeforeLeaving,
+    open,
+    moveEntry,
+    edit,
+    loadFileVersion,
+    keepOwnVersion,
+  } = useOpenNote(bookId, onFailure);
   const note = content?.status === 'removed' ? undefined : content;
   const [tree, setTree] = useState<NoteTreeEntry[]>([]);
   const openPath = note?.path;
@@ -68,7 +88,9 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     lastOpenNote === undefined ? noteFolder : { kind: 'note', path: lastOpenNote },
   );
   const [newEntry, setNewEntry] = useState<NewEntry>();
-  const [newEntryNotice, setNewEntryNotice] = useState<string>();
+  const [renamedEntry, setRenamedEntry] = useState<RenamedEntry>();
+  // Why the library module refused the name the reader confirmed last.
+  const [namingRefusal, setNamingRefusal] = useState<string>();
   const editorRef = useRef<NoteEditorHandle>(null);
   // A note just created: the editor takes the focus once it shows it.
   const focusEditorFor = useRef<NotePath>(undefined);
@@ -121,18 +143,44 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     };
   }, [bookId, lastOpenNote, open, onFailure]);
 
+  /** Shows the field for the name of a new entry in the folder the reader acts on. */
+  const startNaming = useCallback(
+    (kind: EntryKind, target: NoteTreeTarget) => {
+      const folder = folderForNewEntries(target);
+      setRenamedEntry(undefined);
+      setNewEntry({ kind, folder });
+      setNamingRefusal(undefined);
+      // The new entry is named inside its folder, so it must be open.
+      reveal(folder);
+    },
+    [reveal],
+  );
+
+  /** Shows the field for the new name of a note or subfolder, in its place in the tree. */
+  const startRenaming = useCallback((target: NoteTreeTarget) => {
+    if (target.kind === 'noteFolder') return;
+    setNewEntry(undefined);
+    setRenamedEntry({ kind: target.kind, path: target.path });
+    setNamingRefusal(undefined);
+  }, []);
+
   // What the reader chose in the menu of the tree, which the main process shows.
   useEffect(
     () =>
       window.alexandria.onNoteTreeMenuChoice((choice) => {
         if (choice.bookId !== bookId) return;
-        const kind: NewEntryKind = choice.command === 'newNote' ? 'note' : 'folder';
-        const folder = folderForNewEntries(choice.target);
-        setNewEntry({ kind, folder });
-        setNewEntryNotice(undefined);
-        reveal(folder);
+        switch (choice.command) {
+          case 'newNote':
+            startNaming('note', choice.target);
+            return;
+          case 'newFolder':
+            startNaming('folder', choice.target);
+            return;
+          case 'rename':
+            startRenaming(choice.target);
+        }
       }),
-    [bookId, reveal],
+    [bookId, startNaming, startRenaming],
   );
 
   useImperativeHandle(
@@ -194,22 +242,13 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     window.alexandria.showNoteTreeMenu(bookId, target).catch(onFailure);
   }
 
-  function startNaming(kind: NewEntryKind) {
-    const folder = folderForNewEntries(selected);
-    setNewEntry({ kind, folder });
-    setNewEntryNotice(undefined);
-    // The new entry is named inside its folder, so it must be open.
-    reveal(folder);
-  }
-
   function stopNaming() {
     setNewEntry(undefined);
-    setNewEntryNotice(undefined);
+    setRenamedEntry(undefined);
+    setNamingRefusal(undefined);
   }
 
-  async function createNamedEntry(name: string) {
-    if (newEntry === undefined) return;
-    const { kind, folder } = newEntry;
+  async function createNamedEntry({ kind, folder }: NewEntry, name: string): Promise<boolean> {
     let creation: NoteTreeCreation;
     try {
       creation =
@@ -219,15 +258,15 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
       if (creation.status === 'created') await reloadTree();
     } catch (error) {
       onFailure(error);
-      return;
+      return false;
     }
     switch (creation.status) {
       case 'invalidName':
-        setNewEntryNotice(invalidNameNotice);
-        return;
+        setNamingRefusal(invalidNameNotice);
+        return false;
       case 'nameTaken':
-        setNewEntryNotice(nameTakenNotice);
-        return;
+        setNamingRefusal(nameTakenNotice(kind, name));
+        return false;
       case 'created':
         stopNaming();
         if (kind === 'folder') {
@@ -236,8 +275,83 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
           focusEditorFor.current = creation.path;
           openNote(creation.path);
         }
+        return true;
     }
   }
+
+  /**
+   * Renames an entry of the tree. The open note follows, also in a renamed folder; it is saved
+   * first, and the reader is asked if their input would get lost.
+   */
+  async function renameEntry(entry: RenamedEntry, name: string): Promise<boolean> {
+    // Nothing to do, and no reason to save the open note first.
+    if (keepsItsName(entry, name)) {
+      stopNaming();
+      return true;
+    }
+    const { kind, path } = entry;
+    try {
+      const renaming = await moveEntry(
+        path,
+        'renameEntry',
+        async () => {
+          const renamed = await window.alexandria.renameNoteTreeEntry(bookId, path, name);
+          if (renamed.status === 'renamed') {
+            // Before the open note follows: then its folder stays as the reader left it.
+            collapsedFolders.moved(path, renamed.path);
+            setSelected((target) =>
+              target.kind === 'noteFolder'
+                ? target
+                : { ...target, path: movedPath(target.path, path, renamed.path) },
+            );
+          }
+          return renamed;
+        },
+        (renamed) => (renamed.status === 'renamed' ? renamed.path : undefined),
+      );
+      switch (renaming?.status) {
+        case 'invalidName':
+          setNamingRefusal(invalidNameNotice);
+          return false;
+        case 'nameTaken':
+          setNamingRefusal(nameTakenNotice(kind, name));
+          return false;
+        case 'renamed':
+          stopNaming();
+          await reloadTree();
+          return true;
+        // Gone outside Alexandria in the meantime, and the tree is about to follow; or the
+        // reader chose „Abbrechen“ in the warning, and the entry keeps its name.
+        case 'notFound':
+        case undefined:
+          stopNaming();
+          return true;
+      }
+    } catch (error) {
+      onFailure(error);
+      return false;
+    }
+  }
+
+  const naming: Naming = {
+    noticeFor: (name) => {
+      if (newEntry !== undefined) {
+        return typedNameNotice(newEntry.kind, name, entriesIn(tree, newEntry.folder));
+      }
+      if (renamedEntry !== undefined) {
+        const { kind, path } = renamedEntry;
+        return typedNameNotice(kind, name, entriesIn(tree, folderOf(path)), path);
+      }
+      return undefined;
+    },
+    refusal: namingRefusal,
+    onConfirm: (name) => {
+      if (newEntry !== undefined) return createNamedEntry(newEntry, name);
+      if (renamedEntry !== undefined) return renameEntry(renamedEntry, name);
+      return Promise.resolve(true);
+    },
+    onCancel: stopNaming,
+  };
 
   return (
     <section className="workspace" aria-label="Arbeitsbereich">
@@ -249,12 +363,16 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
         selected={selected}
         collapsedFolders={collapsedFolders.collapsed}
         newEntry={newEntry}
-        newEntryNotice={newEntryNotice}
+        renamedEntry={renamedEntry}
+        naming={naming}
         onClick={clickInTree}
         onRightClick={rightClickInTree}
-        onNewEntry={startNaming}
-        onNewEntryNamed={(name) => void createNamedEntry(name)}
-        onNewEntryCanceled={stopNaming}
+        onNewEntry={(kind) => {
+          startNaming(kind, selected);
+        }}
+        onRenameSelected={() => {
+          startRenaming(selected);
+        }}
       />
       <div className="note-editor">
         {note === undefined ? (
@@ -272,7 +390,8 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
               <SaveStatus status={note.status} />
             </div>
             <NoteEditor
-              key={note.path}
+              // A renamed note keeps its editor, with its undo history; another note gets its own.
+              key={openingId}
               ref={editorRef}
               content={note.content}
               showImage={showImage}
@@ -381,6 +500,25 @@ function folderForNewEntries(target: NoteTreeTarget): NotePath {
     case 'noteFolder':
       return '';
   }
+}
+
+/** Whether the reader typed the name the entry has, so that renaming changes nothing. */
+function keepsItsName({ kind, path }: RenamedEntry, typed: string): boolean {
+  const name = path.slice(path.lastIndexOf('/') + 1);
+  const naming =
+    kind === 'note' ? noteFileName(typed, name.slice(-noteExtension.length)) : subfolderName(typed);
+  return naming.status === 'valid' && naming.name === name;
+}
+
+/** The entries of a folder of the tree; those at the top for the note folder itself (`''`). */
+function entriesIn(entries: NoteTreeEntry[], folder: NotePath): NoteTreeEntry[] {
+  if (folder === '') return entries;
+  for (const entry of entries) {
+    if (entry.kind !== 'folder') continue;
+    if (entry.path === folder) return entry.entries;
+    if (folder.startsWith(`${entry.path}/`)) return entriesIn(entry.entries, folder);
+  }
+  return [];
 }
 
 /** Whether the tree has the entry; the note folder itself it always has. */

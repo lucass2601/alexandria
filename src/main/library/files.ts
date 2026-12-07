@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { isSameName } from './file-names';
+import { isSameName } from '../../shared/portable-names';
 
 /**
  * Writes a file so that it is either complete or not there at all: first a temporary file next

@@ -1,26 +1,29 @@
 // The notes in a note folder: its tree of subfolders and Markdown files, and creating, reading
 // and writing them. Only subfolders and `.md` files are part of the tree; entries starting with a
 // dot (like the identity file) and all other files belong to the reader and are never touched.
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
-import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
-import { extname, isAbsolute, join, relative, sep } from 'node:path';
+import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import type {
   NotePath,
   NoteSaving,
   NoteTreeCreation,
   NoteTreeEntry,
+  NoteTreeRenaming,
   NoteVersion,
 } from '../../shared/api';
-import { isPortableName, isSameName } from './file-names';
+import {
+  folderOf,
+  isNoteName,
+  noteFileName,
+  subfolderName,
+  type EntryNaming,
+} from '../../shared/note-tree-names';
+import { isSameName } from '../../shared/portable-names';
 import { isFileNotFound, writeFileAtomically } from './files';
 
-const noteExtension = '.md';
 const nameOrder = new Intl.Collator('de', { numeric: true });
-
-function isNoteName(name: string): boolean {
-  return name.toLowerCase().endsWith(noteExtension);
-}
 
 function isHidden(name: string): boolean {
   return name.startsWith('.');
@@ -57,17 +60,15 @@ async function readFolderEntries(noteFolder: string, path: NotePath): Promise<No
   return [...folders.sort(byName), ...notes.sort(byName)];
 }
 
-/** Creates an empty note in a folder of the note tree; adds `.md` to the name if missing. */
+/** Creates an empty note in a folder of the note tree; adds `.md` to the name, once. */
 export async function createNote(
   noteFolder: string,
   folder: NotePath,
   typedName: string,
 ): Promise<NoteTreeCreation> {
-  const trimmed = typedName.trim();
-  const name = isNoteName(trimmed) ? trimmed : trimmed + noteExtension;
-  // Without the check of the typed name, "" or " " would become the valid name ".md".
-  if (!isValidEntryName(trimmed) || !isValidEntryName(name)) return { status: 'invalidName' };
-  return createEntry(noteFolder, folder, name, (path) => writeFile(path, '', { flag: 'wx' }));
+  return createEntry(noteFolder, folder, noteFileName(typedName), (path) =>
+    writeFile(path, '', { flag: 'wx' }),
+  );
 }
 
 /** Creates an empty subfolder in a folder of the note tree. */
@@ -76,22 +77,17 @@ export async function createNoteSubfolder(
   folder: NotePath,
   typedName: string,
 ): Promise<NoteTreeCreation> {
-  const name = typedName.trim();
-  if (!isValidEntryName(name)) return { status: 'invalidName' };
-  return createEntry(noteFolder, folder, name, (path) => mkdir(path));
-}
-
-/** A name for a new entry: accepted by Windows and macOS, and not hidden from the tree. */
-function isValidEntryName(name: string): boolean {
-  return isPortableName(name) && !isHidden(name);
+  return createEntry(noteFolder, folder, subfolderName(typedName), (path) => mkdir(path));
 }
 
 async function createEntry(
   noteFolder: string,
   folder: NotePath,
-  name: string,
+  naming: EntryNaming,
   create: (path: string) => Promise<unknown>,
 ): Promise<NoteTreeCreation> {
+  if (naming.status === 'invalid') return { status: 'invalidName' };
+  const { name } = naming;
   const folderPath = pathIn(noteFolder, folder);
   // Compared like Windows and macOS do, so that the name is free on every synced machine.
   const existing = await readdir(folderPath);
@@ -105,6 +101,66 @@ async function createEntry(
     throw error;
   }
   return { status: 'created', path: joinNotePath(folder, name) };
+}
+
+/**
+ * Renames a note or subfolder of the note tree. A note keeps its extension; the reader types the
+ * name without it. A name another entry of the folder has, in any letter case, is refused: nothing
+ * is ever overwritten. Fails for paths that are no entry of the tree, such as the note folder
+ * itself.
+ */
+export async function renameEntry(
+  noteFolder: string,
+  entry: NotePath,
+  typedName: string,
+): Promise<NoteTreeRenaming> {
+  if (entry === '') throw new Error('The note folder itself cannot be renamed here.');
+  const path = pathIn(noteFolder, entry);
+  const naming = await renamingOf(path, typedName);
+  if (naming === undefined) return { status: 'notFound' };
+  if (naming.status === 'invalid') return { status: 'invalidName' };
+  const { name } = naming;
+  const oldName = basename(path);
+  const renamed = joinNotePath(folderOf(entry), name);
+  if (name === oldName) return { status: 'renamed', path: renamed };
+  const folderPath = dirname(path);
+  // Compared like Windows and macOS do, so that the name is free on every synced machine.
+  const others = (await readdir(folderPath)).filter((other) => other !== oldName);
+  if (others.some((other) => isSameName(other, name))) return { status: 'nameTaken' };
+  await renameInFolder(folderPath, oldName, name);
+  return { status: 'renamed', path: renamed };
+}
+
+/** The new name of the entry at `path`; `undefined` if there is no note or folder. */
+async function renamingOf(path: string, typedName: string): Promise<EntryNaming | undefined> {
+  switch (await entryKindAt(path)) {
+    case 'folder':
+      return subfolderName(typedName);
+    case 'file':
+      return isNoteName(path) ? noteFileName(typedName, extname(path)) : undefined;
+    case undefined:
+      return undefined;
+  }
+}
+
+/**
+ * Renames an entry of a folder. A name only another letter case of the old one goes through a
+ * hidden name in between: Windows and macOS see the same name and would otherwise keep the old.
+ */
+async function renameInFolder(folder: string, oldName: string, name: string): Promise<void> {
+  if (!isSameName(oldName, name)) {
+    await rename(join(folder, oldName), join(folder, name));
+    return;
+  }
+  const between = join(folder, `.${randomUUID()}.renaming`);
+  await rename(join(folder, oldName), between);
+  try {
+    await rename(between, join(folder, name));
+  } catch (error) {
+    // The entry must not stay hidden from the tree.
+    await rename(between, join(folder, oldName));
+    throw error;
+  }
 }
 
 /**

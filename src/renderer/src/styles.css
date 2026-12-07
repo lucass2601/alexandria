@@ -461,7 +461,7 @@ button:disabled {
   font-weight: 500;
 }
 
-.new-entry input {
+.entry-naming > input {
   width: 100%;
   padding: 2px 5px;
   font: inherit;
@@ -471,7 +471,7 @@ button:disabled {
   border-radius: 5px;
 }
 
-.new-entry-notice {
+.entry-naming-notice {
   margin: 4px 2px 6px;
   color: var(--danger);
   font-size: 12px;

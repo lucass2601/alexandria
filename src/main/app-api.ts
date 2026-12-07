@@ -31,8 +31,11 @@ export interface SystemFileManager {
 
 /** The context menus of the system. */
 export interface SystemMenus {
-  /** Shows the menu of the note tree; calls `choose` if the reader chooses an item. */
-  showNoteTreeMenu(choose: (item: NoteTreeMenuItem) => void): void;
+  /**
+   * Shows the menu of the note tree for what the reader right-clicked; calls `choose` if they
+   * choose an item.
+   */
+  showNoteTreeMenu(target: NoteTreeTarget, choose: (item: NoteTreeMenuItem) => void): void;
 }
 
 /** What the main process tells the renderer beside the answers to its calls. */
@@ -135,6 +138,7 @@ export function createAppApi(
     createNote: (bookId, folder, name) => library.createNote(bookId, folder, name),
     createNoteSubfolder: (bookId, folder, name) =>
       library.createNoteSubfolder(bookId, folder, name),
+    renameNoteTreeEntry: (bookId, entry, name) => library.renameNoteTreeEntry(bookId, entry, name),
     openNote: (bookId, note) => library.openNote(bookId, note),
     saveNote: (bookId, note, content, expectedVersion) =>
       library.saveNote(bookId, note, content, expectedVersion),
@@ -154,7 +158,7 @@ export function createAppApi(
       }),
 
     showNoteTreeMenu(bookId, target) {
-      menus.showNoteTreeMenu((item) => {
+      menus.showNoteTreeMenu(target, (item) => {
         if (item === 'showInFileManager') {
           showInFileManager(bookId, target).catch((error: unknown) => {
             console.error('Showing an entry of the note tree in the file manager failed:', error);

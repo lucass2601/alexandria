@@ -147,6 +147,27 @@ describe('watching the note folder', () => {
     expect(changes.filter((change) => change.kind === 'noteRemovedOutside')).toHaveLength(1);
   });
 
+  it('does not report the open note as removed when Alexandria renamed it or its folder, and follows it to its new name', async () => {
+    const { library, noteFolder, changes } = await watchedBookWithOpenNote();
+    await library.createNoteSubfolder(bookId, '', 'Ideen');
+    await library.createNote(bookId, 'Ideen', 'Gedanken');
+    await library.openNote(bookId, 'Ideen/Gedanken.md');
+    await reported(changes, noteTreeChanged);
+    changes.splice(0);
+
+    await library.renameNoteTreeEntry(bookId, 'Ideen/Gedanken.md', 'Fragen');
+    await reported(changes, noteTreeChanged);
+    await library.renameNoteTreeEntry(bookId, 'Ideen', 'Einfälle');
+    await reported(changes, noteTreeChanged);
+    await writeFile(join(noteFolder, 'Einfälle', 'Fragen.md'), 'Von außen');
+
+    await reported(
+      changes,
+      expect.objectContaining({ note: 'Einfälle/Fragen.md', content: 'Von außen' }),
+    );
+    expect(changes).not.toContainEqual(expect.objectContaining({ kind: 'noteRemovedOutside' }));
+  });
+
   it('reports only changes of the note opened last', async () => {
     const { library, noteFolder, changes } = await watchedBookWithOpenNote();
     await library.createNote(bookId, '', 'Zitate');

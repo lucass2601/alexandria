@@ -106,8 +106,8 @@ void app.whenReady().then(() => {
         },
       },
       menus: {
-        showNoteTreeMenu: (choose) => {
-          if (mainWindow) popUpNoteTreeMenu(mainWindow, choose);
+        showNoteTreeMenu: (target, choose) => {
+          if (mainWindow) popUpNoteTreeMenu(mainWindow, target, choose);
         },
       },
       events: {

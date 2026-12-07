@@ -1,15 +1,18 @@
 // The note tree like a file explorer: folders open and close and stay so, the entry clicked last is
-// selected, and a right-click opens the menu of the system.
-import { readdir, stat } from 'node:fs/promises';
+// selected, a right-click opens the menu of the system, and entries are renamed in place.
+import { chmod, readdir, stat } from 'node:fs/promises';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import {
   editor,
+  expectTextInEditor,
+  lossWarning,
   noteFile,
   notePath,
   noteTree,
   openBook,
   putIntoNoteFolder,
   readBook,
+  saveStatus,
 } from './notes';
 import {
   catchContextMenus,
@@ -25,7 +28,16 @@ import {
 
 test.afterEach(removeTemporaryFolders);
 
-const noteTreeMenu = ['Neue Notiz', 'Neuer Ordner', '—', 'Im Datei-Explorer zeigen'];
+const entryMenu = [
+  'Neue Notiz',
+  'Neuer Ordner',
+  '—',
+  'Umbenennen',
+  '—',
+  'Im Datei-Explorer zeigen',
+];
+// Nothing to rename there: the free area stands for the note folder itself.
+const freeAreaMenu = ['Neue Notiz', 'Neuer Ordner', '—', 'Im Datei-Explorer zeigen'];
 
 /** Reads the book with the folders `Figuren` (holding the note `Gregor`) and `Orte` in its tree. */
 async function readBookWithFolders(appDataPath?: string) {
@@ -85,7 +97,9 @@ async function rightClickAndExpectMenu(app: ElectronApplication, clicked: Locato
   await forgetContextMenu(app);
   if ('keyboard' in clicked) await clickFreeArea(clicked, 'right');
   else await clicked.click({ button: 'right' });
-  await expect.poll(() => contextMenuItems(app)).toEqual(noteTreeMenu);
+  await expect
+    .poll(() => contextMenuItems(app))
+    .toEqual('keyboard' in clicked ? freeAreaMenu : entryMenu);
 }
 
 test('a click opens and closes a folder, shown by ▸ and ▾', async () => {
@@ -210,4 +224,197 @@ test('collapsed folders stay collapsed after a restart, except the folder of the
   await expect(entry(restartedWindow, 'Prag')).toHaveAttribute('aria-current', 'true');
   await expect(entry(restartedWindow, 'Orte')).toHaveAttribute('aria-expanded', 'true');
   await restarted.close();
+});
+
+/** The field in which the reader renames the entry of that name. */
+function renameField(window: Page, name: string): Locator {
+  return window.getByRole('textbox', { name: `Neuer Name für ‚${name}‘` });
+}
+
+/** Renames an entry through its menu: right-click, „Umbenennen“, a new name, Enter. */
+async function renameThroughMenu(
+  app: ElectronApplication,
+  window: Page,
+  name: string,
+  newName: string,
+): Promise<void> {
+  await rightClickAndExpectMenu(app, entry(window, name));
+  await chooseInContextMenu(app, 'Umbenennen');
+  await renameField(window, name).fill(newName);
+  await renameField(window, name).press('Enter');
+}
+
+/** The part of the text in a field that is selected. */
+function selectedText(field: Locator): Promise<string> {
+  return field.evaluate(selectedTextOf);
+}
+
+/** Runs in the page; the e2e tests know no DOM types. */
+function selectedTextOf(element: unknown): string {
+  const { value, selectionStart, selectionEnd } = element as {
+    value: string;
+    selectionStart: number;
+    selectionEnd: number;
+  };
+  return value.slice(selectionStart, selectionEnd);
+}
+
+test.describe('renaming', () => {
+  test('an entry is renamed through the menu or with F2, in a field with its name selected: Enter and a click elsewhere confirm, Escape cancels', async () => {
+    const { app, window, libraryPath } = await readBookWithFolders();
+    await catchContextMenus(app);
+
+    // Through the menu: the name shows without `.md`, and typing `.md` does not double it.
+    await rightClickAndExpectMenu(app, entry(window, 'Gregor'));
+    await chooseInContextMenu(app, 'Umbenennen');
+    const gregor = renameField(window, 'Gregor');
+    await expect(gregor).toBeFocused();
+    await expect(gregor).toHaveValue('Gregor');
+    expect(await selectedText(gregor)).toBe('Gregor');
+    await gregor.pressSequentially('Grete.md');
+    await gregor.press('Enter');
+    await expect(entry(window, 'Grete')).toBeVisible();
+    expect(await readdir(notePath(libraryPath, 'Figuren'))).toEqual(['Grete.md']);
+
+    // With F2 on the selected folder, which is collapsed and stays so; Escape changes nothing.
+    await entry(window, 'Orte').click();
+    await expect(entry(window, 'Orte')).toHaveAttribute('aria-expanded', 'false');
+    await entry(window, 'Orte').press('F2');
+    await renameField(window, 'Orte').pressSequentially('Städte');
+    await renameField(window, 'Orte').press('Escape');
+    await expect(entry(window, 'Orte')).toBeVisible();
+    await entry(window, 'Orte').press('F2');
+    await renameField(window, 'Orte').pressSequentially('Städte');
+    await clickFreeArea(window);
+    await expect(entry(window, 'Städte')).toHaveAttribute('aria-expanded', 'false');
+    expect(await readdir(notePath(libraryPath, 'Städte'))).toEqual(['Prag.md']);
+
+    // Only the letter case.
+    await entry(window, 'Grete').click();
+    await entry(window, 'Grete').press('F2');
+    await renameField(window, 'Grete').fill('grete');
+    await renameField(window, 'Grete').press('Enter');
+    await expect(entry(window, 'grete')).toBeVisible();
+    expect(await readdir(notePath(libraryPath, 'Figuren'))).toEqual(['grete.md']);
+    await app.close();
+  });
+
+  test('a name taken in the same folder, also in another letter case, or one Windows forbids is refused while typing, when renaming and when creating; nothing is overwritten', async () => {
+    const { app, window, libraryPath } = await readBookWithFolders();
+    await putIntoNoteFolder(libraryPath, 'Figuren/Grete.md', 'Schwester');
+    await expect(entry(window, 'Grete')).toBeVisible();
+    const notice = noteTree(window).getByRole('alert');
+
+    await entry(window, 'Gregor').click();
+    await entry(window, 'Gregor').press('F2');
+    const field = renameField(window, 'Gregor');
+    await field.fill('grete');
+    await expect(notice).toHaveText('Dort gibt es schon ‚grete‘');
+    await field.press('Enter');
+    await expect(field).toBeVisible();
+    await field.fill('Akte: Gregor');
+    await expect(notice).toHaveText(
+      'Ein Name darf keines dieser Zeichen enthalten: / \\ : * ? " < > |',
+    );
+    await field.fill('.Gregor');
+    await expect(notice).toHaveText('Ein Name darf nicht mit einem Punkt beginnen.');
+    await field.fill('CON');
+    await expect(notice).toHaveText('‚CON‘ ist unter Windows ein reservierter Name.');
+    await field.fill('');
+    await expect(notice).toHaveText('Bitte gib einen Namen ein.');
+    // A click elsewhere cancels a name that cannot be given.
+    await field.fill('grete');
+    await clickFreeArea(window);
+    await expect(field).toBeHidden();
+    expect((await readdir(notePath(libraryPath, 'Figuren'))).sort()).toEqual([
+      'Gregor.md',
+      'Grete.md',
+    ]);
+    expect(await noteFile(libraryPath, 'Figuren', 'Grete.md')).toBe('Schwester');
+
+    // Creating follows the same rules.
+    await entry(window, 'Gregor').click();
+    await window.getByRole('button', { name: 'Neue Notiz' }).click();
+    const newNote = window.getByRole('textbox', { name: 'Name der neuen Notiz' });
+    await newNote.fill('GREGOR');
+    await expect(notice).toHaveText('Dort gibt es schon ‚GREGOR‘');
+    await newNote.fill('Gregor.');
+    await expect(notice).toHaveText('Ein Name darf nicht auf einen Punkt enden.');
+    await newNote.press('Escape');
+    expect((await readdir(notePath(libraryPath, 'Figuren'))).sort()).toEqual([
+      'Gregor.md',
+      'Grete.md',
+    ]);
+    await app.close();
+  });
+
+  test('the open note stays open with its input when it or its folder is renamed, and opens under its new name after a restart', async () => {
+    const appDataPath = await temporaryFolder();
+    const { app, window, libraryPath } = await readBookWithFolders(appDataPath);
+    await catchContextMenus(app);
+    await entry(window, 'Gregor').click();
+    await editor(window).fill('Handlungsreisender');
+
+    // Right away, while the input is not saved yet.
+    await entry(window, 'Gregor').press('F2');
+    await renameField(window, 'Gregor').fill('Samsa');
+    await renameField(window, 'Gregor').press('Enter');
+    await expect(entry(window, 'Samsa')).toHaveAttribute('aria-current', 'true');
+    await expectTextInEditor(window, 'Handlungsreisender');
+    await expect
+      .poll(() => noteFile(libraryPath, 'Figuren', 'Samsa.md'))
+      .toBe('Handlungsreisender');
+
+    await renameThroughMenu(app, window, 'Figuren', 'Personen');
+    await expect(entry(window, 'Samsa')).toHaveAttribute('aria-current', 'true');
+    await expect(window.getByText('Noch keine Notiz')).toBeHidden();
+    await editor(window).press('End');
+    await editor(window).pressSequentially(' Samsa');
+    await expect
+      .poll(() => noteFile(libraryPath, 'Personen', 'Samsa.md'))
+      .toBe('Handlungsreisender Samsa');
+    await expect(saveStatus(window)).toHaveText('✓ Gespeichert');
+    await app.close();
+
+    const restarted = await launchApp(appDataPath);
+    const restartedWindow = await restarted.firstWindow();
+    await openBook(restartedWindow);
+    await expect(entry(restartedWindow, 'Samsa')).toHaveAttribute('aria-current', 'true');
+    await expectTextInEditor(restartedWindow, 'Handlungsreisender Samsa');
+    await restarted.close();
+  });
+
+  test('when saving the open note failed, renaming its folder warns first: „Abbrechen“ keeps the name, „Trotzdem umbenennen“ renames and keeps the input', async () => {
+    const { app, window, libraryPath } = await readBookWithFolders();
+    await catchContextMenus(app);
+    await entry(window, 'Gregor').click();
+    await editor(window).fill('Handlungsreisender');
+    await expect
+      .poll(() => noteFile(libraryPath, 'Figuren', 'Gregor.md'))
+      .toBe('Handlungsreisender');
+    // Only the folder of the note is read-only: the note folder lets it be renamed.
+    await chmod(notePath(libraryPath, 'Figuren'), 0o555);
+    await editor(window).press('End');
+    await editor(window).pressSequentially(' und mehr');
+    await expect(saveStatus(window)).toHaveText('⚠ Nicht gespeichert');
+
+    await renameThroughMenu(app, window, 'Figuren', 'Personen');
+    await expect(lossWarning(window)).toBeVisible();
+    await lossWarning(window).getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(lossWarning(window)).toBeHidden();
+    await expect(entry(window, 'Figuren')).toBeVisible();
+    expect(await stat(notePath(libraryPath, 'Figuren', 'Gregor.md'))).toBeTruthy();
+
+    await renameThroughMenu(app, window, 'Figuren', 'Personen');
+    await lossWarning(window).getByRole('button', { name: 'Trotzdem umbenennen' }).click();
+    await expect(entry(window, 'Personen')).toBeVisible();
+    await expect(entry(window, 'Gregor')).toHaveAttribute('aria-current', 'true');
+    await expectTextInEditor(window, 'Handlungsreisender und mehr');
+    // Saving works again: the input is saved under the new name.
+    await chmod(notePath(libraryPath, 'Personen'), 0o755);
+    await expect
+      .poll(() => noteFile(libraryPath, 'Personen', 'Gregor.md'), { timeout: 10_000 })
+      .toBe('Handlungsreisender und mehr');
+    await app.close();
+  });
 });

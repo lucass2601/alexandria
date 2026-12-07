@@ -15,10 +15,12 @@ import type {
   NoteSaving,
   NoteTreeCreation,
   NoteTreeEntry,
+  NoteTreeRenaming,
   NoteVersion,
   ReadingProgress,
   SavedLibraryOpening,
 } from '../../shared/api';
+import { movedPath } from '../../shared/note-tree-names';
 import { archiveBook, findArchiveEntry, readArchive, restoreBook } from './archive';
 import {
   bookDataFileOf,
@@ -162,6 +164,14 @@ export interface Library {
   createNote(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
   /** Creates an empty subfolder in a folder of the note tree. */
   createNoteSubfolder(bookId: string, folder: NotePath, name: string): Promise<NoteTreeCreation>;
+  /**
+   * Renames a note or subfolder of the note tree; for a note, the reader types the name without
+   * `.md`. Refuses a name another entry of its folder has in any letter case: nothing is ever
+   * overwritten or numbered. A name only another letter case of the old one works on every system.
+   * The open note and the last open note follow, also when a folder they lie in is renamed:
+   * watching the note folder does not report the open note as removed.
+   */
+  renameNoteTreeEntry(bookId: string, entry: NotePath, name: string): Promise<NoteTreeRenaming>;
   /**
    * Reads a note and remembers it as the book's last open note. It is the book's open note from
    * now on: watching the note folder reports its changes.
@@ -341,6 +351,20 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     if (current.version === open.version) return undefined;
     openNotes.set(bookId, { note, version: current.version });
     return { kind: 'noteChangedOutside', bookId, note, ...current };
+  }
+
+  /** Lets the last open note of a book follow when it or a folder it lies in moved. */
+  async function moveLastOpenNote(bookId: string, from: NotePath, to: NotePath): Promise<void> {
+    const libraryPath = await openLibraryPath();
+    const { lastOpenNote } = (await readBookData(libraryPath, bookId)) ?? {};
+    // Written only when it changes: renaming other entries touches no synced file.
+    if (lastOpenNote === undefined || movedPath(lastOpenNote, from, to) === lastOpenNote) return;
+    await updateBookData(libraryPath, bookId, (book) => ({
+      ...book,
+      ...(book.lastOpenNote !== undefined && {
+        lastOpenNote: movedPath(book.lastOpenNote, from, to),
+      }),
+    }));
   }
 
   /**
@@ -573,6 +597,20 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
 
     createNoteSubfolder: async (bookId, folder, name) =>
       notes.createNoteSubfolder(await noteFolderOf(bookId), folder, name),
+
+    async renameNoteTreeEntry(bookId, entry, name) {
+      // Inside the queue of note access: a check of the open note never sees it half renamed.
+      const renaming = await noteAccess(async () => {
+        const renamed = await notes.renameEntry(await noteFolderOf(bookId), entry, name);
+        const open = openNotes.get(bookId);
+        if (renamed.status === 'renamed' && open !== undefined) {
+          openNotes.set(bookId, { ...open, note: movedPath(open.note, entry, renamed.path) });
+        }
+        return renamed;
+      });
+      if (renaming.status === 'renamed') await moveLastOpenNote(bookId, entry, renaming.path);
+      return renaming;
+    },
 
     async openNote(bookId, note) {
       const read = await noteAccess(async () => {
