@@ -228,6 +228,10 @@ button:disabled {
   color: var(--mute);
 }
 
+.book-missing-hint {
+  grid-column: 1;
+}
+
 .archive-link {
   margin-top: 16px;
   padding: 4px 8px;
@@ -259,7 +263,8 @@ button:disabled {
 
 .book-progress {
   grid-column: 2;
-  grid-row: 1 / span 2;
+  /* Title, author and the hint for a book not on this machine. */
+  grid-row: 1 / span 3;
   font-variant-numeric: tabular-nums;
 }
 

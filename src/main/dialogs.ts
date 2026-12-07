@@ -6,6 +6,11 @@ const folderDialogTexts = {
   newLibrary: { title: 'Ordner für die neue Bibliothek wählen', buttonLabel: 'Bibliothek anlegen' },
 } as const;
 
+const bookFileDialogTexts = {
+  bookToAdd: { title: 'Buch hinzufügen', buttonLabel: 'Hinzufügen' },
+  missingBookFile: { title: 'Datei des Buchs auswählen', buttonLabel: 'Auswählen' },
+} as const;
+
 /** The dialogs of the system. End-to-end tests replace `dialog.showOpenDialog` in the main process. */
 export function systemDialogs(window: () => BrowserWindow | undefined): SystemDialogs {
   async function chooseOne(options: Electron.OpenDialogOptions): Promise<string | undefined> {
@@ -23,10 +28,9 @@ export function systemDialogs(window: () => BrowserWindow | undefined): SystemDi
         properties: ['openDirectory', 'createDirectory'],
       }),
 
-    chooseBookFile: () =>
+    chooseBookFile: (purpose) =>
       chooseOne({
-        title: 'Buch hinzufügen',
-        buttonLabel: 'Hinzufügen',
+        ...bookFileDialogTexts[purpose],
         filters: [{ name: 'E-Books (EPUB)', extensions: ['epub'] }],
         properties: ['openFile'],
       }),

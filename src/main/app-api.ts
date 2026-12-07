@@ -7,8 +7,8 @@ import { oneAfterTheOther } from './library/one-after-the-other';
 export interface SystemDialogs {
   /** Asks the reader for a folder. */
   chooseFolder(purpose: 'existingLibrary' | 'newLibrary'): Promise<string | undefined>;
-  /** Asks the reader for an EPUB file to add to the library. */
-  chooseBookFile(): Promise<string | undefined>;
+  /** Asks the reader for an EPUB file: to add it to the library, or for a book missing here. */
+  chooseBookFile(purpose: 'bookToAdd' | 'missingBookFile'): Promise<string | undefined>;
 }
 
 /** The programs the system opens links with: the browser, the mail program. */
@@ -66,12 +66,18 @@ export function createAppApi(
     },
 
     async chooseBookToAdd() {
-      const file = await dialogs.chooseBookFile();
+      const file = await dialogs.chooseBookFile('bookToAdd');
       if (file === undefined) return { status: 'canceled' };
       return library.addBook(file);
     },
 
     replaceBook: (filePath) => library.replaceBook(filePath),
+
+    async chooseMissingBookFile(bookId) {
+      const file = await dialogs.chooseBookFile('missingBookFile');
+      if (file === undefined) return { status: 'canceled' };
+      return library.supplyBookFile(bookId, file);
+    },
 
     listBooks: () => library.listBooks(),
 

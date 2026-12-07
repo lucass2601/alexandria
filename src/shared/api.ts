@@ -67,6 +67,25 @@ export type BookAddition =
   | { status: 'copyProtected' };
 
 /**
+ * Result of supplying the missing file of a book on this machine, e.g. on a second machine of a
+ * synced library. Except for `supplied`, nothing was changed; the chosen file is never changed.
+ */
+export type BookFileSupplying =
+  /** The file is the book's local copy now; note folder and reading progress are as they were. */
+  | { status: 'supplied'; book: BookSummary }
+  /**
+   * The file belongs to another book: it has another book ID, or it has no identifier and is no
+   * known file of the book.
+   */
+  | { status: 'otherBook' }
+  /** This machine has a local copy of the book already, e.g. added in the meantime. */
+  | { status: 'alreadyOnThisMachine'; book: BookSummary }
+  /** No EPUB: no ZIP file, or no `mimetype`, `container.xml` or readable package. */
+  | { status: 'unsupportedFormat' }
+  /** The EPUB is copy-protected (DRM); Alexandria cannot show it. */
+  | { status: 'copyProtected' };
+
+/**
  * What happens to the note folder and the book data of a book the reader removes. The reader
  * always chooses: Alexandria never deletes notes on its own.
  */
@@ -191,6 +210,11 @@ export interface AlexandriaApi {
    * @param filePath The file {@link chooseBookToAdd} reported.
    */
   replaceBook(filePath: string): Promise<BookAddition>;
+  /**
+   * Lets the reader choose the file of a book that is in the library but not on this machine, and
+   * makes it the book's local copy if it belongs to the book.
+   */
+  chooseMissingBookFile(bookId: string): Promise<BookFileSupplying | DialogCanceled>;
   /** The books of the open library, most recently opened first, never opened ones last. */
   listBooks(): Promise<BookSummary[]>;
   /** Opens a book of the open library for reading and sets its "last opened". */
@@ -262,6 +286,7 @@ export const alexandriaApiMethods = [
   'chooseNewLibrary',
   'chooseBookToAdd',
   'replaceBook',
+  'chooseMissingBookFile',
   'listBooks',
   'openBook',
   'removeBook',

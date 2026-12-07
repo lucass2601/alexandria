@@ -1,11 +1,17 @@
 // The special cases of adding a book: files that are no EPUB or copy-protected, the same file
 // again, and another file of a book already in the library.
-import { createHash } from 'node:crypto';
 import { readdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { writeEpub, type TestEpub } from '../../../test-support/epub';
-import { machine, startOn, temporaryFolder } from './test-support';
+import type { TestEpub } from '../../../test-support/epub';
+import {
+  contentOf,
+  epubFile,
+  fingerprintOf,
+  machine,
+  startOn,
+  temporaryFolder,
+} from './test-support';
 
 const zauberberg: TestEpub = {
   identifier: 'urn:isbn:9783596294312',
@@ -20,31 +26,6 @@ async function machineWithNewLibrary() {
   const library = startOn(appDataPath);
   await library.createNewLibrary(libraryPath);
   return { library, libraryPath, appDataPath };
-}
-
-/** Writes an EPUB into a fresh folder, like a file in the reader's downloads. */
-async function epubFile(book: TestEpub, fileName = 'buch.epub'): Promise<string> {
-  return writeEpub(await temporaryFolder(), fileName, book);
-}
-
-async function fingerprintOf(path: string): Promise<string> {
-  return createHash('sha256')
-    .update(await readFile(path))
-    .digest('hex');
-}
-
-/** Every file below the folders with its content, to tell whether anything changed. */
-async function contentOf(...folders: string[]): Promise<Map<string, string>> {
-  const files = new Map<string, string>();
-  for (const folder of folders) {
-    const entries = await readdir(folder, { recursive: true, withFileTypes: true });
-    for (const entry of entries) {
-      const path = join(entry.parentPath, entry.name);
-      const key = `${folder} | ${relative(folder, path)}`;
-      files.set(key, entry.isFile() ? (await readFile(path)).toString('base64') : 'folder');
-    }
-  }
-  return files;
 }
 
 const encryptionNamespaces =

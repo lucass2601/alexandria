@@ -3,8 +3,9 @@
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { writeEpub, type TestEpub } from '../../../test-support/epub';
+import type { TestEpub } from '../../../test-support/epub';
 import {
+  epubFile,
   isFolder,
   machine,
   startOn,
@@ -22,11 +23,6 @@ const zauberberg: TestEpub = {
   creators: ['Thomas Mann'],
 };
 const faust: TestEpub = { identifier: 'urn:isbn:9783150000014', title: 'Faust' };
-
-/** Writes an EPUB into a fresh folder, like a file in the reader's downloads. */
-async function epubFile(book: TestEpub, fileName = 'buch.epub'): Promise<string> {
-  return writeEpub(await temporaryFolder(), fileName, book);
-}
 
 /**
  * A machine with a new library in which the Zauberberg was read, got a note and was then removed

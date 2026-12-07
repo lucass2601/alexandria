@@ -27,8 +27,8 @@ _Code_: `fingerprint`
 _Avoid_: Prüfsumme, Buch-ID
 
 **Lokale Kopie**:
-Die Kopie einer Buchdatei im **App-Datenordner**, eine pro **Buch-ID**. Ein **Buch** ist genau dann auf diesem Rechner vorhanden, wenn es seine lokale Kopie gibt.
-_Code_: `localCopy`
+Die Kopie einer Buchdatei im **App-Datenordner**, eine pro **Buch-ID**. Ein **Buch** ist genau dann auf diesem Rechner vorhanden, wenn es seine lokale Kopie gibt. Fehlt sie, etwa auf einem zweiten Rechner, reicht der Leser die Buchdatei nach: Alexandria nimmt sie nur an, wenn sie dieselbe **Buch-ID** hat oder, ohne Kennung, einen bekannten **Fingerabdruck** des Buchs.
+_Code_: `localCopy`; Nachreichen: `supplyBookFile`
 _Avoid_: Original, Cache
 
 **Lesefortschritt**:

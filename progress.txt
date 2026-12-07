@@ -282,3 +282,18 @@ Notes for next iterations:
 - #15: restored books are "not on this machine" until the file is added; addBook with the file already works (known-book branch -> 'added'). #15 adds the hint „Auf diesem Rechner nicht vorhanden – Datei auswählen“ + file choice per book; `.book.missing` style exists.
 - addBook reads the archive outside the bookDataUpdate queue (like the new-book branch); a concurrent restore of the same entry would make moveBookDataIn throw (generic failure, nothing lost).
 - QA by hand: real system trash for „Endgültig löschen“ (Windows/macOS, entry restorable from trash); look of archive view, link, greyed rows; restore on Windows (moving note contents across folders); date format.
+
+## #15 Zweiter Rechner: fehlende Buchdatei nachreichen (2026-12-07) — done
+Why picked: integration of library module + UI (#18 is layout polish).
+Built:
+- Library module supplyBookFile(bookId, filePath) -> supplied{book} | otherBook | alreadyOnThisMachine{book} | unsupportedFormat | copyProtected (shared/api.ts BookFileSupplying). Book not in library (removed elsewhere) -> throws, like openBook. Order: book data, read file, isFileOf, local copy exists?, save.
+- library.ts refactor: module-level readBookFile (read once -> content, metadata, fingerprint) + isFileOf(file, book) (same ID, or no identifier + known fingerprint) shared by addBookFile and supplyBookFile; saveAsLocalCopy (local copy + fingerprint + noteFolderOf) shared by add (2nd machine / replace) and supply.
+- API chooseMissingBookFile(bookId) (dialog purpose 'missingBookFile': „Datei des Buchs auswählen“ / „Auswählen“; SystemDialogs.chooseBookFile now takes a purpose).
+- LibraryView: missing books are enabled (were disabled), greyed (.book.missing) with hint „Auf diesem Rechner nicht vorhanden – Datei auswählen“; click -> file dialog -> supplied/alreadyOnThisMachine opens the book (openBook -> saved place) ; otherBook notice „Diese Datei gehört zu einem anderen Buch, nicht zu „<Titel>““; DRM/format notices shared with add.
+- Tests: supply-book-file.test.ts (13, two module instances on one library, own appData each): ID, other edition + fingerprint, no identifier + known fingerprint, saved place + last note, note folder untouched, already on machine, other book (also one in the library), unknown fingerprint, no-id file for book with id, no EPUB, DRM, removed book. Refusals compare library + appData + file folder before/after. Mutation-checked (otherBook check, local-copy check). e2e/second-machine.spec.ts (2: greyed + hint -> choose file -> reading view at chapter 3 read on first machine; other book -> message, stays missing). archive.spec: restored book now checked by hint instead of disabled.
+- Test helpers epubFile, fingerprintOf, contentOf moved to library/test-support.ts (were copied in 3 test files).
+- GLOSSARY: Lokale Kopie + Nachreichen.
+- `npm run check` green: unit 167/167, e2e 39/39.
+Notes:
+- QA by hand: look of greyed row + hint; real second machine with synced folder (OneDrive/iCloud); system dialog title on Windows/macOS.
+- Only #18 left unblocked.

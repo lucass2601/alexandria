@@ -26,6 +26,10 @@ interface Shelf {
   archiveSize: number;
 }
 
+/** What the reader is told about a file Alexandria cannot show. */
+const unsupportedFormatNotice = 'Format nicht unterstützt – Alexandria liest nur EPUB';
+const copyProtectedNotice = 'Dieses Buch ist kopiergeschützt (DRM) und kann nicht geöffnet werden';
+
 async function loadShelf(): Promise<Shelf> {
   const [books, archive] = await Promise.all([
     window.alexandria.listBooks(),
@@ -37,7 +41,8 @@ async function loadShelf(): Promise<Shelf> {
 /**
  * The library view: the list of books, most recently opened first, "add book" with its messages
  * and the question whether a file replaces a book's file, a menu at each book to remove it, and
- * a link to the archive while it is not empty.
+ * a link to the archive while it is not empty. Books not on this machine are greyed out; choosing
+ * one asks for its file and then opens it.
  */
 export function LibraryView({ libraryPath, onBookOpened, onShowArchive, onFailure }: Props) {
   // `undefined` while the list is still loading.
@@ -90,10 +95,10 @@ export function LibraryView({ libraryPath, onBookOpened, onShowArchive, onFailur
           setReplacing({ book: result.book, filePath: result.filePath });
           break;
         case 'unsupportedFormat':
-          setNotice('Format nicht unterstützt – Alexandria liest nur EPUB');
+          setNotice(unsupportedFormatNotice);
           break;
         case 'copyProtected':
-          setNotice('Dieses Buch ist kopiergeschützt (DRM) und kann nicht geöffnet werden');
+          setNotice(copyProtectedNotice);
           break;
         case 'canceled':
           break;
@@ -103,6 +108,38 @@ export function LibraryView({ libraryPath, onBookOpened, onShowArchive, onFailur
     } finally {
       setBusy(false);
     }
+  }
+
+  /**
+   * Asks for the file of a book that is not on this machine and, if it belongs to the book, opens
+   * the book where the reader left off.
+   */
+  async function supplyMissingBookFile(book: BookSummary) {
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      const result = await window.alexandria.chooseMissingBookFile(book.bookId);
+      switch (result.status) {
+        case 'supplied':
+        case 'alreadyOnThisMachine':
+          await openBook(result.book);
+          return;
+        case 'otherBook':
+          setNotice(`Diese Datei gehört zu einem anderen Buch, nicht zu „${book.title}“`);
+          break;
+        case 'unsupportedFormat':
+          setNotice(unsupportedFormatNotice);
+          break;
+        case 'copyProtected':
+          setNotice(copyProtectedNotice);
+          break;
+        case 'canceled':
+          break;
+      }
+    } catch (error) {
+      onFailure(error);
+    }
+    setBusy(false);
   }
 
   async function removeBook(book: BookSummary, mode: BookRemovalMode) {
@@ -167,11 +204,18 @@ export function LibraryView({ libraryPath, onBookOpened, onShowArchive, onFailur
             <li key={book.bookId} className="book-row">
               <button
                 className={book.availableOnThisMachine ? 'book' : 'book missing'}
-                disabled={busy || !book.availableOnThisMachine}
-                onClick={() => void openBook(book)}
+                disabled={busy}
+                onClick={() =>
+                  void (book.availableOnThisMachine ? openBook(book) : supplyMissingBookFile(book))
+                }
               >
                 <span className="book-title">{book.title}</span>
                 {book.author !== '' && <span className="book-author mute">{book.author}</span>}
+                {!book.availableOnThisMachine && (
+                  <span className="book-missing-hint small">
+                    Auf diesem Rechner nicht vorhanden – Datei auswählen
+                  </span>
+                )}
                 <span className="book-progress mute small">
                   {Math.round(book.readingProgressPercent)} %
                 </span>

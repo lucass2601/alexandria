@@ -1,9 +1,11 @@
 // Helpers for the tests of the library module (Seam 1): real temporary folders, and machines
 // simulated as module instances with their own app data folder.
-import { mkdtemp, rename, rm, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { afterEach } from 'vitest';
+import { writeEpub, type TestEpub } from '../../../test-support/epub';
 import { createLibrary, type Clock, type Library } from './library';
 
 const temporaryFolders: string[] = [];
@@ -101,6 +103,32 @@ export function startOn(appDataPath: string, { clock, trash }: MachineOptions = 
 /** A fresh machine with its own, empty app data folder. */
 export async function machine(options?: MachineOptions): Promise<Library> {
   return startOn(await temporaryFolder(), options);
+}
+
+/** Writes an EPUB into a fresh folder, like a file in the reader's downloads. */
+export async function epubFile(book: TestEpub, fileName = 'buch.epub'): Promise<string> {
+  return writeEpub(await temporaryFolder(), fileName, book);
+}
+
+/** The fingerprint of a file, as the library stores it: SHA-256 of its content, in hex. */
+export async function fingerprintOf(path: string): Promise<string> {
+  return createHash('sha256')
+    .update(await readFile(path))
+    .digest('hex');
+}
+
+/** Every file below the folders with its content, to tell whether anything changed. */
+export async function contentOf(...folders: string[]): Promise<Map<string, string>> {
+  const files = new Map<string, string>();
+  for (const folder of folders) {
+    const entries = await readdir(folder, { recursive: true, withFileTypes: true });
+    for (const entry of entries) {
+      const path = join(entry.parentPath, entry.name);
+      const key = `${folder} | ${relative(folder, path)}`;
+      files.set(key, entry.isFile() ? (await readFile(path)).toString('base64') : 'folder');
+    }
+  }
+  return files;
 }
 
 export async function isFolder(path: string): Promise<boolean> {

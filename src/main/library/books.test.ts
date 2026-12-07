@@ -1,10 +1,16 @@
-import { createHash } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { writeEpub, type TestEpub } from '../../../test-support/epub';
+import type { TestEpub } from '../../../test-support/epub';
 import type { Library } from './library';
-import { machine, startOn, temporaryFolder, testClock } from './test-support';
+import {
+  epubFile,
+  fingerprintOf,
+  machine,
+  startOn,
+  temporaryFolder,
+  testClock,
+} from './test-support';
 
 const zauberberg: TestEpub = {
   identifier: 'urn:isbn:9783596294312',
@@ -18,17 +24,6 @@ async function machineWithNewLibrary(): Promise<{ library: Library; libraryPath:
   const libraryPath = await temporaryFolder();
   await library.createNewLibrary(libraryPath);
   return { library, libraryPath };
-}
-
-/** Writes an EPUB into a fresh folder, like a file in the reader's downloads. */
-async function epubFile(book: TestEpub, fileName = 'buch.epub'): Promise<string> {
-  return writeEpub(await temporaryFolder(), fileName, book);
-}
-
-async function fingerprintOf(path: string): Promise<string> {
-  return createHash('sha256')
-    .update(await readFile(path))
-    .digest('hex');
 }
 
 async function bookDataFiles(libraryPath: string): Promise<unknown[]> {

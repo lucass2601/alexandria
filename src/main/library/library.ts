@@ -4,6 +4,7 @@ import type {
   ArchiveEntryRestoring,
   ArchiveEntrySummary,
   BookAddition,
+  BookFileSupplying,
   BookRemovalMode,
   BookSummary,
   ExistingLibraryOpening,
@@ -28,7 +29,7 @@ import {
   type BookData,
 } from './book-data';
 import { fingerprintOf, newBookId } from './book-id';
-import { readEpub } from './epub';
+import { readEpub, type EpubMetadata } from './epub';
 import { watchFolder } from './folder-watch';
 import { createLibraryFolders, isLibraryFolder } from './library-folder';
 import {
@@ -109,6 +110,15 @@ export interface Library {
    * and becomes a known file of the book. Note folder and reading progress stay.
    */
   replaceBook(filePath: string): Promise<BookAddition>;
+  /**
+   * Supplies the file of a book in the library that this machine has no copy of, e.g. because it
+   * was added on another machine: copies the file into the app data folder if it belongs to the
+   * book, by its book ID or, without identifier, as a known file of the book. Note folder and
+   * reading progress stay as they are. Changes nothing if the file belongs to another book, is no
+   * EPUB or is copy-protected, or if this machine has a copy of the book already. Fails if the
+   * book is not in the library. The file itself is never changed.
+   */
+  supplyBookFile(bookId: string, filePath: string): Promise<BookFileSupplying>;
   /** The books of the library, most recently opened first, never opened ones last by title. */
   listBooks(): Promise<BookSummary[]>;
   /**
@@ -298,38 +308,29 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     otherFile: 'ask' | 'replace',
   ): Promise<BookAddition> {
     const libraryPath = await openLibraryPath();
-    // Read once: the copy is exactly the content that was read and fingerprinted.
-    const content = await readFile(filePath);
-    const reading = readEpub(content);
+    const reading = await readBookFile(filePath);
     if (reading.status !== 'readable') return { status: reading.status };
-    const { metadata } = reading;
-    const fingerprint = fingerprintOf(content);
-
-    // A book without identifier is recognized by the fingerprint of a file known for it.
-    const isThisBook = (book: BookData) =>
-      metadata.identifier === undefined
-        ? book.fingerprints.includes(fingerprint)
-        : book.bookId === metadata.identifier;
-    const known = (await readAllBookData(libraryPath)).find(isThisBook);
+    const { file } = reading;
+    const known = (await readAllBookData(libraryPath)).find((book) => isFileOf(file, book));
 
     if (known === undefined) {
       // The entry archived last: it holds the notes the reader had most recently.
-      const archived = (await readArchive(libraryPath)).find((entry) => isThisBook(entry.book));
+      const archived = (await readArchive(libraryPath)).find((entry) => isFileOf(file, entry.book));
       if (archived !== undefined) {
-        await saveLocalCopy(appDataPath, archived.book.bookId, content);
+        await saveLocalCopy(appDataPath, archived.book.bookId, file.content);
         const book = await bookDataUpdate(() =>
-          restoreBook(libraryPath, archived, (stored) => withFingerprint(stored, fingerprint)),
+          restoreBook(libraryPath, archived, (stored) => withFingerprint(stored, file.fingerprint)),
         );
         return { status: 'restoredFromArchive', book: await summaryOf(book) };
       }
 
       const book: BookData = {
-        bookId: metadata.identifier ?? newBookId(),
-        title: metadata.title ?? basename(filePath, extname(filePath)),
-        author: metadata.creators.join(', '),
-        fingerprints: [fingerprint],
+        bookId: file.metadata.identifier ?? newBookId(),
+        title: file.metadata.title ?? basename(filePath, extname(filePath)),
+        author: file.metadata.creators.join(', '),
+        fingerprints: [file.fingerprint],
       };
-      await saveLocalCopy(appDataPath, book.bookId, content);
+      await saveLocalCopy(appDataPath, book.bookId, file.content);
       await createNoteFolder(libraryPath, book);
       // Written last: the book is part of the library once its book data file exists.
       await writeBookData(libraryPath, book);
@@ -338,26 +339,40 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
 
     // "The same file" is this machine's copy: another machine may have replaced the book's file.
     const localCopy = await fingerprintOfLocalCopy(appDataPath, known.bookId);
-    if (localCopy === fingerprint) {
+    if (localCopy === file.fingerprint) {
       return { status: 'alreadyExists', book: await summaryOf(known) };
     }
     if (localCopy !== undefined && otherFile === 'ask') {
       return { status: 'sameBookIdOtherFile', book: await summaryOf(known), filePath };
     }
     // This machine had no copy yet (the book was added on another machine), or the reader agreed
-    // to replace it. Note folder and reading progress stay as they are.
-    await saveLocalCopy(appDataPath, known.bookId, content);
-    const book = known.fingerprints.includes(fingerprint)
-      ? known
-      : await updateBookData(libraryPath, known.bookId, (stored) =>
-          withFingerprint(stored, fingerprint),
-        );
-    if (book === undefined) throw new Error(`The book is not in the library: ${known.bookId}`);
-    await noteFolderOf(book.bookId);
+    // to replace it.
+    const book = await saveAsLocalCopy(libraryPath, known, file);
     return {
       status: localCopy === undefined ? 'added' : 'replaced',
       book: await summaryOf(book),
     };
+  }
+
+  /**
+   * Makes a file of a book in the library the book's local copy on this machine, and one of its
+   * known files. Note folder and reading progress stay as they are; a deleted note folder is
+   * created again.
+   */
+  async function saveAsLocalCopy(
+    libraryPath: string,
+    known: BookData,
+    file: BookFile,
+  ): Promise<BookData> {
+    await saveLocalCopy(appDataPath, known.bookId, file.content);
+    const book = known.fingerprints.includes(file.fingerprint)
+      ? known
+      : await updateBookData(libraryPath, known.bookId, (stored) =>
+          withFingerprint(stored, file.fingerprint),
+        );
+    if (book === undefined) throw new Error(`The book is not in the library: ${known.bookId}`);
+    await noteFolderOf(book.bookId);
+    return book;
   }
 
   async function summaryOf(book: BookData): Promise<BookSummary> {
@@ -397,6 +412,21 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     addBook: (filePath) => addBookFile(filePath, 'ask'),
 
     replaceBook: (filePath) => addBookFile(filePath, 'replace'),
+
+    async supplyBookFile(bookId, filePath) {
+      const libraryPath = await openLibraryPath();
+      const book = await readBookData(libraryPath, bookId);
+      if (book === undefined) throw new Error(`The book is not in the library: ${bookId}`);
+      const reading = await readBookFile(filePath);
+      if (reading.status !== 'readable') return { status: reading.status };
+      if (!isFileOf(reading.file, book)) return { status: 'otherBook' };
+      // Replacing a local copy is for "add book", after the reader agreed.
+      if (await hasLocalCopy(appDataPath, bookId)) {
+        return { status: 'alreadyOnThisMachine', book: await summaryOf(book) };
+      }
+      const supplied = await saveAsLocalCopy(libraryPath, book, reading.file);
+      return { status: 'supplied', book: await summaryOf(supplied) };
+    },
 
     async listBooks() {
       const books = await readAllBookData(await openLibraryPath());
@@ -566,6 +596,38 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       };
     },
   };
+}
+
+/** A book file Alexandria can show, read once: its local copy is exactly the content checked. */
+interface BookFile {
+  content: Uint8Array;
+  metadata: EpubMetadata;
+  fingerprint: string;
+}
+
+/** Reads a book file the reader chose; refuses one that Alexandria cannot show. */
+async function readBookFile(
+  filePath: string,
+): Promise<
+  { status: 'readable'; file: BookFile } | { status: 'unsupportedFormat' | 'copyProtected' }
+> {
+  const content = await readFile(filePath);
+  const reading = readEpub(content);
+  if (reading.status !== 'readable') return { status: reading.status };
+  return {
+    status: 'readable',
+    file: { content, metadata: reading.metadata, fingerprint: fingerprintOf(content) },
+  };
+}
+
+/**
+ * Whether a file is a file of the book: it has the book's ID or, without identifier, is a file
+ * known for the book by its fingerprint (ADR 0004).
+ */
+function isFileOf(file: BookFile, book: BookData): boolean {
+  return file.metadata.identifier === undefined
+    ? book.fingerprints.includes(file.fingerprint)
+    : book.bookId === file.metadata.identifier;
 }
 
 /** The book data with the fingerprint among the known files of the book. */

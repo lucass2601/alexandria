@@ -91,7 +91,9 @@ test('restoring an archive entry puts the book back, greyed out until its file i
   await expect(window.getByText('Das Archiv ist leer.')).toBeVisible();
   expect(await readdir(join(libraryPath, 'notes'))).toEqual(['Faust']);
   await window.getByRole('button', { name: '‹ Bibliothek' }).click();
-  await expect(bookInLibrary(window, 'Faust')).toBeDisabled();
+  await expect(bookInLibrary(window, 'Faust')).toContainText(
+    'Auf diesem Rechner nicht vorhanden – Datei auswählen',
+  );
   await expect(archiveLink(window)).toBeHidden();
   await app.close();
 });
