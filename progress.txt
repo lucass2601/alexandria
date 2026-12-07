@@ -398,3 +398,21 @@ Notes for next iterations:
 - If saving works again while the warning is open (e.g. 5s retry succeeds), the warning stays; „Trotzdem“ then loses nothing.
 - Clicking a note in the tree selects its folder even if the reader then cancels (selection rework in #25).
 - QA by hand: Cmd+Q on macOS with failed save -> warning, Abbrechen, app stays and a later Cmd+Q asks again; Windows close button + Alt+F4; look of the dialog; Escape = Abbrechen; read-only folder on Windows to provoke a failed save.
+
+## #29 Links öffnen: Webseiten und andere Notizen (2026-12-07) — done
+Why picked: integration point editor <-> workspace open()/loss warning <-> main openExternalLink; #24/#25/#28 are standard features.
+Built:
+- live-preview.ts: Link (inline destination, non-empty text) -> text styled cm-preview-link, `[` and `](…)` concealed; Autolink `<url>` -> URL styled, angle brackets concealed. Reference links `[a][b]`, empty text, bare URLs (www.x.de, https://… without brackets) stay Markdown. conceal() now also skips ranges crossing a line break (like concealWith; e.g. a link title on the next line keeps its tail visible).
+- Facet linkOpening ((destination) => void). livePreview() = [formatting plugin, domEventHandlers mousedown]: left button + Ctrl (Cmd on macOS, navigator.userAgent includes 'Mac') on a .cm-preview-link span -> posAtDOM -> syntax tree up to Link/Autolink -> URL text -> facet; preventDefault, cursor does not move. Plain click untouched.
+- NoteEditor prop onOpenLink (via latest ref, no compartment).
+- Workspace.openLink: linkTargetOf -> url: window.alexandria.openExternalLink (main still filters http/https/mailto); outsideNoteFolder: nothing; inNoteFolder: not `.md` (isNoteName in note-names.ts) -> nothing; in note tree (hasNote, exact case so links behave the same on every synced system) -> openNote (= tree click: selects folder, saves first, loss warning „Trotzdem öffnen“); else brief notice „Notiz nicht gefunden“ (useBriefNotice, 3s, p.editor-notice role=status always rendered so screen readers announce, hidden when :empty).
+- Decision: existence checked against the note tree, not by asking the library: a missing note through open() would close the open note („Noch keine Notiz“); hidden notes are not in the tree -> „nicht gefunden“.
+- styles.css: link color var(--acc) + underline; .note-editor position relative; .editor-notice floating at the bottom.
+- api.ts doc of openExternalLink: books and notes. GLOSSARY: Notiz-Link.
+- e2e: recordLinksOpenedInBrowser/linksOpenedInBrowser moved book-text.spec -> support.ts; putIntoNoteFolder moved note-images.spec -> notes.ts. New e2e/note-links.spec.ts (7: text only off the cursor line + link style + editable source; plain click = cursor only, nothing opened; Ctrl+click http/https(in angle brackets)/mailto/autolink open, file:/javascript: ignored; note links with %20, path with spaces in angle brackets, ../, ./, #anchor open + pending input saved first; missing -> notice, note stays, notice gone after ~3s; ../ outside (existing file), /abs, .png, .txt, folder -> nothing; failed save -> loss warning Abbrechen/Trotzdem öffnen). Mutation-checked: without the Ctrl/Cmd gate the plain-click test fails.
+- `npm run check` green: unit 185/185, e2e 75/75.
+Notes for next iterations:
+- Cmd+click only verifiable on macOS (tests run Ctrl on Linux). On macOS Ctrl+click is a right click and opens nothing.
+- Bare URLs could be made clickable later (GFM URL node outside Link/Autolink; www. needs https:// added).
+- Image inside a link `[![a](b.png)](c.md)`: image widget concealed independently; clicking the image puts the cursor (no link opening).
+- QA by hand: Cmd+click on macOS, Ctrl+click on Windows, link look in Inter, notice position/look, mailto opening the mail program, Windows paths with backslashes in links (not supported by design), case-different link on Windows/macOS -> „Notiz nicht gefunden“ by design.

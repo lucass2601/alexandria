@@ -2,10 +2,10 @@ import { syntaxTree } from '@codemirror/language';
 import { Facet, type EditorState, type Extension, type Range } from '@codemirror/state';
 import {
   Decoration,
+  EditorView,
   ViewPlugin,
   WidgetType,
   type DecorationSet,
-  type EditorView,
   type ViewUpdate,
 } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
@@ -22,7 +22,8 @@ interface ElementPreview {
   /**
    * Hides Markdown characters, unless the reader is writing in the element: while the editor
    * has the focus and the cursor or the selection is on one of the element's lines. So the
-   * characters of a block spanning several lines show as long as the reader writes in it.
+   * characters of a block spanning several lines show as long as the reader writes in it. Only
+   * within one line.
    */
   conceal(from: number, to: number): void;
   /**
@@ -52,6 +53,18 @@ export const imageDisplay = Facet.define<
   combine: (displays) => displays[0] ?? (() => ({ kind: 'source' })),
 });
 
+/**
+ * What happens when the reader opens a link of the note: called with its destination, as the
+ * Markdown writes it, e.g. `../Teil%201/kapitel-2.md` or `https://example.org`. Without it, links
+ * open nothing.
+ */
+export const linkOpening = Facet.define<
+  (destination: string) => void,
+  ((destination: string) => void) | undefined
+>({
+  combine: (openings) => openings[0],
+});
+
 /** Shows one kind of Markdown element, named as in the syntax tree of `@lezer/markdown`. */
 type ShowElement = (element: SyntaxNode, preview: ElementPreview, state: EditorState) => void;
 
@@ -72,14 +85,24 @@ const shownElements: Readonly<Record<string, ShowElement>> = {
   Emphasis: inlineFormatting('cm-preview-emphasis', 'EmphasisMark'),
   Strikethrough: inlineFormatting('cm-preview-strikethrough', 'StrikethroughMark'),
   InlineCode: inlineFormatting('cm-preview-code', 'CodeMark'),
+  Link: link,
+  Autolink: autolink,
   Image: image,
 };
 
+/** The class of a link's text; a click with Ctrl (Cmd on macOS) on it opens the link. */
+const linkClass = 'cm-preview-link';
+
 /**
  * The live preview: the note appears formatted while the reader writes it, the Markdown
- * characters only show where the reader writes (ADR 0014).
+ * characters only show where the reader writes (ADR 0014). A click with Ctrl (Cmd on macOS) on a
+ * link opens it through {@link linkOpening}; a plain click only puts the cursor there.
  */
 export function livePreview(): Extension {
+  return [formatting(), EditorView.domEventHandlers({ mousedown: openLinkClicked })];
+}
+
+function formatting(): Extension {
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
@@ -132,12 +155,14 @@ function previewOf(view: EditorView): DecorationSet {
             }
           },
           conceal(from, to) {
-            if (concealed && from < to) decorations.push(Decoration.replace({}).range(from, to));
+            if (concealed && withinLine(from, to)) {
+              decorations.push(Decoration.replace({}).range(from, to));
+            }
           },
           concealWith(from, to, widget) {
-            // A plugin may not replace line breaks (CodeMirror's rule).
-            if (!concealed || from >= to || state.doc.lineAt(from).to < to) return;
-            decorations.push(Decoration.replace({ widget }).range(from, to));
+            if (concealed && withinLine(from, to)) {
+              decorations.push(Decoration.replace({ widget }).range(from, to));
+            }
           },
         },
         state,
@@ -145,6 +170,11 @@ function previewOf(view: EditorView): DecorationSet {
     },
   });
   return Decoration.set(decorations, true);
+
+  /** Whether the text is not empty and on one line: a plugin may not replace line breaks. */
+  function withinLine(from: number, to: number): boolean {
+    return from < to && state.doc.lineAt(from).to >= to;
+  }
 }
 
 /**
@@ -193,6 +223,60 @@ function inlineFormatting(className: string, markName: string): ShowElement {
     preview.style(element.from, element.to, className);
     for (const mark of element.getChildren(markName)) preview.conceal(mark.from, mark.to);
   };
+}
+
+/**
+ * `[Kapitel 2](kapitel-2.md)`: only the link's text, shown as a link. Reference links
+ * (`[Kapitel 2][k2]`) and links without text or destination stay Markdown.
+ */
+function link(element: SyntaxNode, preview: ElementPreview): void {
+  const [opening, closing] = element.getChildren('LinkMark');
+  if (element.getChild('URL') === null || opening === undefined || closing === undefined) return;
+  if (opening.to === closing.from) return;
+  preview.style(opening.to, closing.from, linkClass);
+  preview.conceal(opening.from, opening.to);
+  preview.conceal(closing.from, element.to);
+}
+
+/** `<https://example.org>`: the URL shown as a link, without the angle brackets. */
+function autolink(element: SyntaxNode, preview: ElementPreview): void {
+  const url = element.getChild('URL');
+  if (url === null) return;
+  preview.style(url.from, url.to, linkClass);
+  for (const mark of element.getChildren('LinkMark')) preview.conceal(mark.from, mark.to);
+}
+
+/**
+ * Opens the link the reader clicked with Ctrl (Cmd on macOS), instead of putting the cursor
+ * there. Any other click is left to the editor.
+ */
+function openLinkClicked(event: MouseEvent, view: EditorView): boolean {
+  if (event.button !== 0 || !(onMac ? event.metaKey : event.ctrlKey)) return false;
+  const open = view.state.facet(linkOpening);
+  const linkText = event.target instanceof Element ? event.target.closest(`.${linkClass}`) : null;
+  if (open === undefined || linkText === null || !view.contentDOM.contains(linkText)) return false;
+  const destination = linkDestinationAt(view.state, view.posAtDOM(linkText));
+  if (destination === undefined) return false;
+  event.preventDefault();
+  open(destination);
+  return true;
+}
+
+const onMac = navigator.userAgent.includes('Mac');
+
+/** The destination of the link at a position of the text, as the Markdown writes it. */
+function linkDestinationAt(state: EditorState, position: number): string | undefined {
+  for (
+    let node: SyntaxNode | null = syntaxTree(state).resolveInner(position, 1);
+    node !== null;
+    node = node.parent
+  ) {
+    if (node.name === 'Link' || node.name === 'Autolink') {
+      const url = node.getChild('URL');
+      return url === null ? undefined : state.sliceDoc(url.from, url.to);
+    }
+  }
+  return undefined;
 }
 
 /**

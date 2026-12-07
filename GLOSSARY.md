@@ -93,6 +93,11 @@ Die Rückfrage, bevor Eingaben in der offenen **Notiz** verloren gingen: „Dein
 _Code_: `LossWarning`, `saveBeforeLeaving`
 _Avoid_: Ungespeichert-Dialog, Schließen-Bestätigung
 
+**Notiz-Link**:
+Ein Markdown-Link in einer **Notiz** auf eine andere **Notiz** desselben **Notizordners**, als Pfad relativ zum Ordner der **Notiz**, z. B. `[siehe hier](../Teil%201/kapitel-2.md)`. Strg+Klick (macOS: Cmd+Klick) öffnet sie im Editor wie ein Klick im **Notizbaum**. Links, die aus dem **Notizordner** hinausführen, öffnen nichts.
+_Code_: `linkTargetOf`, `openLink`
+_Avoid_: Wikilink, Verweis, Textreferenz
+
 **Textreferenz** _(noch nicht konzipiert, nach dem MVP)_:
 Ein Verweis aus einer **Notiz** auf genau eine Stelle in einem **Buch**.
 _Code_: `textReference`

@@ -110,3 +110,22 @@ export async function closeWindow(app: ElectronApplication): Promise<void> {
     BrowserWindow.getAllWindows()[0]?.close();
   });
 }
+
+/** Replaces opening links in the system's browser: the main process only records them. */
+export async function recordLinksOpenedInBrowser(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ shell }) => {
+    const opened: string[] = [];
+    Object.assign(globalThis, { linksOpenedInBrowser: opened });
+    shell.openExternal = (url) => {
+      opened.push(url);
+      return Promise.resolve();
+    };
+  });
+}
+
+/** The links opened in the system's browser since {@link recordLinksOpenedInBrowser}. */
+export function linksOpenedInBrowser(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(
+    () => (globalThis as unknown as { linksOpenedInBrowser: string[] }).linksOpenedInBrowser,
+  );
+}

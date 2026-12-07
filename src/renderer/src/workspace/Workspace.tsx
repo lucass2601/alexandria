@@ -15,7 +15,7 @@ import type { ImageDisplay } from './live-preview';
 import { LossWarningDialog } from './LossWarningDialog';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
 import { linkTargetOf } from './note-links';
-import { noteNameOf } from './note-names';
+import { isNoteName, noteNameOf } from './note-names';
 import { NoteTree, type NewEntryKind } from './NoteTree';
 import { useOpenNote, type OpenNote } from './use-open-note';
 
@@ -39,6 +39,10 @@ export interface WorkspaceHandle {
 const invalidNameNotice =
   'Dieser Name geht nicht: bitte ohne / \\ : * ? " < > | und Punkt am Anfang.';
 const nameTakenNotice = 'Diesen Namen gibt es hier schon.';
+const noteNotFoundNotice = 'Notiz nicht gefunden';
+
+/** How long a brief notice in the editor stays. */
+const briefNoticeMilliseconds = 3000;
 
 /**
  * The workspace beside the book text (ADR 0007): the note tree of the book and the editor of the
@@ -59,6 +63,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   const focusEditorFor = useRef<NotePath>(undefined);
   // Counts the changes in the note folder: images load anew after each, a file may have changed.
   const [noteFolderVersion, setNoteFolderVersion] = useState(0);
+  const [editorNotice, showEditorNotice] = useBriefNotice();
   const openPath = note?.path;
   const showImage = useMemo(
     () =>
@@ -121,6 +126,28 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   function openNote(path: NotePath) {
     setSelectedFolder(folderOf(path));
     void open(path);
+  }
+
+  /**
+   * Opens a link of the open note: a web page or mail address outside Alexandria, another note of
+   * the note folder in the editor, as if the reader clicked it in the tree. Links leading out of
+   * the note folder or to other kinds of files open nothing.
+   */
+  function openLink(destination: string) {
+    if (openPath === undefined) return;
+    const target = linkTargetOf(openPath, destination);
+    switch (target.kind) {
+      case 'url':
+        // Only `http`, `https` and `mailto` open; the main process ignores anything else.
+        window.alexandria.openExternalLink(target.url).catch(onFailure);
+        return;
+      case 'outsideNoteFolder':
+        return;
+      case 'inNoteFolder':
+        if (!isNoteName(target.path)) return;
+        if (hasNote(tree, target.path)) openNote(target.path);
+        else showEditorNotice(noteNotFoundNotice);
+    }
   }
 
   function toggleFolder(folder: NotePath) {
@@ -220,6 +247,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
               content={note.content}
               showImage={showImage}
               onChange={edit}
+              onOpenLink={openLink}
             />
             {note.status === 'conflict' && (
               <ConflictDialog
@@ -230,6 +258,10 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
             )}
           </>
         )}
+        {/* Always there, so that screen readers announce each notice. */}
+        <p className="editor-notice small" role="status">
+          {editorNotice}
+        </p>
       </div>
       {warning !== undefined && <LossWarningDialog warning={warning} />}
     </section>
@@ -284,10 +316,40 @@ function imageOfNote(
   }
 }
 
+/** A notice that shows for a moment, e.g. that the note of a link is not found. */
+function useBriefNotice(): [string | undefined, (notice: string) => void] {
+  const [notice, setNotice] = useState<string>();
+  const hiding = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(hiding.current);
+    },
+    [],
+  );
+  const show = useCallback((shown: string) => {
+    setNotice(shown);
+    clearTimeout(hiding.current);
+    hiding.current = setTimeout(() => {
+      setNotice(undefined);
+    }, briefNoticeMilliseconds);
+  }, []);
+  return [notice, show];
+}
+
 /** The folder a note or subfolder lies in; `''` for the note folder itself. */
 function folderOf(path: NotePath): NotePath {
   const end = path.lastIndexOf('/');
   return end === -1 ? '' : path.slice(0, end);
+}
+
+/**
+ * Whether the tree has the note. Its path must match exactly, also in upper and lower case, so that
+ * a link opens the same note on every system the library is synced to.
+ */
+function hasNote(entries: NoteTreeEntry[], note: NotePath): boolean {
+  return entries.some((entry) =>
+    entry.kind === 'note' ? entry.path === note : hasNote(entry.entries, note),
+  );
 }
 
 /** Whether the tree has the folder; the note folder itself (`''`) it always has. */

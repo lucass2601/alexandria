@@ -9,3 +9,8 @@ export function noteNameOf(path: NotePath): string {
 export function withoutNoteExtension(name: string): string {
   return name.replace(/\.md$/i, '');
 }
+
+/** Whether a file is a note by its name: a Markdown file, `.md` in any case. */
+export function isNoteName(name: string): boolean {
+  return /\.md$/i.test(name);
+}

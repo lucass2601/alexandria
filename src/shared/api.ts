@@ -269,10 +269,10 @@ export interface AlexandriaApi {
   stopWatchingNoteFolder(): Promise<void>;
 
   /**
-   * Opens a link from a book that leads out of it in the system's browser or mail program, if it
-   * is an `http`, `https` or `mailto` link. Any other link is ignored.
+   * Opens a link from a book or a note that leads out of Alexandria in the system's browser or
+   * mail program, if it is an `http`, `https` or `mailto` link. Any other link is ignored.
    *
-   * @param href The link's target as the book gives it.
+   * @param href The link's target as the book or the note gives it.
    */
   openExternalLink(href: string): Promise<void>;
 

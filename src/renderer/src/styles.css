@@ -487,10 +487,30 @@ button:disabled {
 }
 
 .note-editor {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   padding: 8px 14px;
+}
+
+/* A brief notice over the bottom of the editor, e.g. that the note of a link is not found. */
+.editor-notice {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  margin: 0;
+  padding: 6px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 10%);
+  white-space: nowrap;
+}
+
+.editor-notice:empty {
+  display: none;
 }
 
 /* The head of the editor: the name of the open note and its save state. */
@@ -602,6 +622,14 @@ button:disabled {
   background: var(--panel);
   font-family: var(--mono);
   font-size: 0.88em;
+}
+
+/* Ctrl+click (Cmd+click on macOS) opens a link; a plain click puts the cursor, hence the text cursor. */
+.editor .cm-preview-link {
+  color: var(--acc);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 2px;
 }
 
 /* An image from the note folder: never wider than the editor. */

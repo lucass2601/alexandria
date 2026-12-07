@@ -1,4 +1,4 @@
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { crc32, deflateSync } from 'node:zlib';
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -9,6 +9,7 @@ import {
   noteFile,
   notePath,
   noteTree,
+  putIntoNoteFolder,
   readBook,
 } from './notes';
 import { removeTemporaryFolders, temporaryFolder } from './support';
@@ -43,13 +44,6 @@ function pngChunk(type: string, data: Buffer): Buffer {
   const checksum = Buffer.alloc(4);
   checksum.writeUInt32BE(crc32(body));
   return Buffer.concat([length, body, checksum]);
-}
-
-/** Puts a file into the note folder of the book, as the reader would in the file explorer. */
-async function putIntoNoteFolder(libraryPath: string, path: string, content: Buffer | string) {
-  const names = path.split('/');
-  await mkdir(notePath(libraryPath, ...names.slice(0, -1)), { recursive: true });
-  await writeFile(notePath(libraryPath, ...names), content);
 }
 
 /** Reads the book with the note `Reise.md`, written outside Alexandria, open. */

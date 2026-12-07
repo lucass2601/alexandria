@@ -1,6 +1,6 @@
 // Helpers for the end-to-end tests of the workspace: a book with its note folder, the note tree
 // and the editor of the open note.
-import { chmod, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { writeEpub, type TestEpub } from '../test-support/epub';
@@ -90,6 +90,17 @@ export function noteFile(libraryPath: string, ...names: string[]): Promise<strin
 /** Changes a note as another program or the sync client would. */
 export function changeOutside(libraryPath: string, name: string, content: string): Promise<void> {
   return writeFile(notePath(libraryPath, name), content);
+}
+
+/** Puts a file into the note folder of the book, as the reader would in the file explorer. */
+export async function putIntoNoteFolder(
+  libraryPath: string,
+  path: string,
+  content: Buffer | string,
+) {
+  const names = path.split('/');
+  await mkdir(notePath(libraryPath, ...names.slice(0, -1)), { recursive: true });
+  await writeFile(notePath(libraryPath, ...names), content);
 }
 
 /** Makes the note folder read-only: notes are written through a temporary file beside them. */

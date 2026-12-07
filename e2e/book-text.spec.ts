@@ -5,6 +5,8 @@ import {
   addBook,
   bookInLibrary,
   launchWithNewLibrary,
+  linksOpenedInBrowser,
+  recordLinksOpenedInBrowser,
   removeTemporaryFolders,
   temporaryFolder,
   withEmptyClipboard,
@@ -52,24 +54,6 @@ async function readBook(book: TestEpub): Promise<{ app: ElectronApplication; win
 /** The document of a section in the book text; `position` counts the book's files from 0. */
 function bookSection(window: Page, position: number) {
   return window.locator('iframe').nth(position).contentFrame();
-}
-
-/** Replaces opening links in the system's browser: the main process only records them. */
-async function recordLinksOpenedInBrowser(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ shell }) => {
-    const opened: string[] = [];
-    Object.assign(globalThis, { linksOpenedInBrowser: opened });
-    shell.openExternal = (url) => {
-      opened.push(url);
-      return Promise.resolve();
-    };
-  });
-}
-
-function linksOpenedInBrowser(app: ElectronApplication): Promise<string[]> {
-  return app.evaluate(
-    () => (globalThis as unknown as { linksOpenedInBrowser: string[] }).linksOpenedInBrowser,
-  );
 }
 
 /** The fonts of a document, as far as the test needs them (the e2e tests know no DOM types). */

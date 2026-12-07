@@ -10,7 +10,7 @@ import {
 } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
-import { imageDisplay, livePreview, type ImageDisplay } from './live-preview';
+import { imageDisplay, linkOpening, livePreview, type ImageDisplay } from './live-preview';
 
 /** What the workspace can do with the editor besides giving it content. */
 export interface NoteEditorHandle {
@@ -33,6 +33,11 @@ interface Props {
   showImage?: (destination: string) => ImageDisplay;
   /** The reader changed the text; never called for changes of `content`. */
   onChange?: (content: string) => void;
+  /**
+   * The reader opened a link with Ctrl+click (Cmd+click on macOS); called with its destination as
+   * the Markdown writes it. Without it, links open nothing.
+   */
+  onOpenLink?: (destination: string) => void;
   ref?: Ref<NoteEditorHandle>;
 }
 
@@ -43,15 +48,22 @@ const contentFromOutside = Annotation.define<boolean>();
  * The editor of a note (ADR 0014): CodeMirror 6 on the Markdown text itself. What it shows is
  * always exactly what is saved: it never reformats the note, neither when opening nor when saving.
  */
-export function NoteEditor({ content, readOnly = false, showImage, onChange, ref }: Props) {
+export function NoteEditor({
+  content,
+  readOnly = false,
+  showImage,
+  onChange,
+  onOpenLink,
+  ref,
+}: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(undefined);
   // Where `showImage` goes in the editor, so that a new one replaces it without a new editor.
   const images = useRef(new Compartment());
   // The latest props for the editor's callbacks and for creating it, without recreating it.
-  const latest = useRef({ content, showImage, onChange });
+  const latest = useRef({ content, showImage, onChange, onOpenLink });
   useLayoutEffect(() => {
-    latest.current = { content, showImage, onChange };
+    latest.current = { content, showImage, onChange, onOpenLink };
   });
 
   useImperativeHandle(ref, () => ({ focus: () => view.current?.focus() }), []);
@@ -66,6 +78,9 @@ export function NoteEditor({ content, readOnly = false, showImage, onChange, ref
         extensions: [
           noteEditing(readOnly),
           images.current.of(imagesShown(latest.current.showImage)),
+          linkOpening.of((destination) => {
+            latest.current.onOpenLink?.(destination);
+          }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) return;
             if (update.transactions.some((change) => change.annotation(contentFromOutside))) return;
