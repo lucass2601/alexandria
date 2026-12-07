@@ -278,13 +278,15 @@ button:disabled {
 /*
  * Reading view (prototype variant B): rail | book text | divider | workspace. The reader sets the
  * workspace's width by dragging the divider (--workspace-width); however wide the window, the
- * workspace keeps at least 300px and the book text at least 400px.
+ * workspace keeps at least 300px and the book text at least 400px. A collapsed rail gives its
+ * room to the book text (data-rail, side-panels/use-side-panels.ts).
  */
 .reading {
   --rail-width: 200px;
   --divider-width: 6px;
   --min-book-text-width: 400px;
   --min-workspace-width: 300px;
+  position: relative;
   display: grid;
   grid-template-columns:
     var(--rail-width) minmax(0, 1fr) var(--divider-width)
@@ -293,7 +295,89 @@ button:disabled {
       var(--workspace-width, 42%),
       100% - var(--rail-width) - var(--divider-width) - var(--min-book-text-width)
     );
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
+}
+
+.reading > .rail {
+  grid-column: 1;
+}
+
+.reading > .book-text {
+  grid-column: 2;
+}
+
+.reading > .workspace-divider {
+  grid-column: 3;
+}
+
+.reading > .workspace {
+  grid-column: 4;
+}
+
+.reading:not([data-rail='docked']) {
+  --rail-width: 0px;
+}
+
+.reading[data-rail='collapsed'] > .rail {
+  display: none;
+}
+
+/*
+ * A narrow window: the rail and the divider give way, so that book text and editor keep room. The
+ * workspace gets its usual share, not the dragged width.
+ */
+.reading.narrow {
+  grid-template-columns: 0 minmax(0, 1fr) 0 minmax(280px, 45%);
+}
+
+.reading.narrow > .workspace-divider {
+  display: none;
+}
+
+/* The toggle of the rail, top left: in the rail beside the way back, or over the book text. */
+.rail-toggle {
+  position: absolute;
+  top: 14px;
+  left: 10px;
+  z-index: 3;
+}
+
+.reading[data-rail='collapsed'] > .rail-toggle {
+  background: var(--bg);
+}
+
+.side-panel-toggle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--mute);
+}
+
+.side-panel-toggle svg {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.2;
+}
+
+.side-panel-toggle[aria-expanded='true'] {
+  color: var(--ink);
+}
+
+/* A side panel over the content in a narrow window, until the reader chose something in it. */
+.reading[data-rail='drawer'] > .rail,
+.workspace[data-note-tree='drawer'] > .note-tree-panel {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  z-index: 2;
+  box-shadow: 4px 0 16px color-mix(in srgb, var(--ink) 14%, transparent);
+}
+
+.reading[data-rail='drawer'] > .rail {
+  width: 240px;
 }
 
 .workspace-divider {
@@ -312,6 +396,8 @@ button:disabled {
 }
 
 .back-to-library {
+  /* Beside the toggle of the rail. */
+  margin-left: 34px;
   padding: 6px 10px;
 }
 
@@ -393,12 +479,46 @@ button:disabled {
   border: 0;
 }
 
-/* Workspace: note tree | editor. */
+/*
+ * Workspace: note tree | head over the editor. A collapsed note tree gives its room to the editor
+ * (data-note-tree, side-panels/use-side-panels.ts); as a drawer it lies over the editor.
+ */
 .workspace {
+  --note-tree-width: 150px;
+  position: relative;
   display: grid;
-  grid-template-columns: 150px minmax(0, 1fr);
+  grid-template-columns: var(--note-tree-width) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
   border-left: 1px solid var(--line);
+}
+
+.workspace:not([data-note-tree='docked']) {
+  --note-tree-width: 0px;
+}
+
+.note-tree-panel {
+  display: flex;
+  flex-direction: column;
+  grid-column: 1;
+  grid-row: 1 / -1;
+  min-height: 0;
+}
+
+.workspace[data-note-tree='collapsed'] > .note-tree-panel {
+  display: none;
+}
+
+/* Below the head, so that the toggle stays in reach. */
+.workspace[data-note-tree='drawer'] > .note-tree-panel {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  width: min(240px, 85%);
+}
+
+.note-tree-panel > .note-tree {
+  flex: 1;
+  min-height: 0;
 }
 
 .note-tree {
@@ -518,8 +638,10 @@ button:disabled {
   position: relative;
   display: flex;
   flex-direction: column;
+  grid-column: 2;
+  grid-row: 2;
   min-height: 0;
-  padding: 8px 14px;
+  padding: 0 14px 8px;
 }
 
 /* A brief notice over the bottom of the editor, e.g. that the note of a link is not found. */
@@ -541,12 +663,16 @@ button:disabled {
   display: none;
 }
 
-/* The head of the editor: the name of the open note and its save state. */
-.note-head {
+/* The head of the workspace: the toggle of the note tree, the name of the open note and its save
+   state. */
+.workspace-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 12px;
-  margin: 6px 0 0;
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  padding: 8px 14px 0 6px;
 }
 
 .note-name {
@@ -681,26 +807,6 @@ button:disabled {
   padding: 16px 4px;
   color: var(--mute);
   font-size: 13.5px;
-}
-
-/*
- * A window narrower than 1000px: rail, divider and note tree give way, so that book text and
- * editor keep room. The workspace gets its usual share, not the dragged width.
- */
-@media (width < 1000px) {
-  .reading {
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 45%);
-  }
-
-  .rail,
-  .workspace-divider,
-  .note-tree {
-    display: none;
-  }
-
-  .workspace {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 
 /* A modal question to the reader, e.g. which version of a note counts. */

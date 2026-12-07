@@ -189,5 +189,7 @@ export function createAppApi(
 
     readWorkspaceWidth: () => library.readWorkspaceWidth(),
     saveWorkspaceWidth: (width) => library.saveWorkspaceWidth(width),
+    readCollapsedSidePanels: () => library.readCollapsedSidePanels(),
+    saveCollapsedSidePanels: (panels) => library.saveCollapsedSidePanels(panels),
   };
 }

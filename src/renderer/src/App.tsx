@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { BookSummary, OpenedBook } from '../../shared/api';
+import type { BookSummary, OpenedBook, SidePanel } from '../../shared/api';
 import { ArchiveView } from './screens/ArchiveView';
 import { LibraryNotFoundScreen } from './screens/LibraryNotFoundScreen';
 import { LibraryView } from './screens/LibraryView';
@@ -19,6 +19,8 @@ type Screen =
       opened: OpenedBook;
       /** The width of the workspace saved on this machine. */
       workspaceWidth: number | undefined;
+      /** The side panels collapsed in a wide window on this machine. */
+      collapsedSidePanels: SidePanel[];
     };
 
 /** Opens the library this machine remembers and picks the screen to show for the result. */
@@ -40,8 +42,11 @@ async function readingScreen(
   book: BookSummary,
   opened: OpenedBook,
 ): Promise<Screen> {
-  const workspaceWidth = await window.alexandria.readWorkspaceWidth();
-  return { kind: 'reading', libraryPath, book, opened, workspaceWidth };
+  const [workspaceWidth, collapsedSidePanels] = await Promise.all([
+    window.alexandria.readWorkspaceWidth(),
+    window.alexandria.readCollapsedSidePanels(),
+  ]);
+  return { kind: 'reading', libraryPath, book, opened, workspaceWidth, collapsedSidePanels };
 }
 
 export function App() {
@@ -128,6 +133,7 @@ export function App() {
             book={screen.book}
             opened={screen.opened}
             workspaceWidth={screen.workspaceWidth}
+            collapsedSidePanels={screen.collapsedSidePanels}
             onBackToLibrary={() => {
               setFailure(undefined);
               setScreen({ kind: 'library', libraryPath: screen.libraryPath });

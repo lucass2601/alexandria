@@ -15,6 +15,8 @@ import type {
   NoteTreeTarget,
 } from '../../../shared/api';
 import { noteImageUrl } from '../../../shared/note-images';
+import { SidePanelToggle } from '../side-panels/SidePanelToggle';
+import { useDrawerDismissal, type SidePanelControl } from '../side-panels/use-side-panels';
 import {
   folderOf,
   isNoteName,
@@ -50,6 +52,8 @@ interface Props {
   bookId: string;
   /** The note of this book opened last; it opens again. */
   lastOpenNote: NotePath | undefined;
+  /** How the note tree shows: beside the editor, collapsed, or as a drawer over the editor. */
+  noteTree: SidePanelControl;
   onFailure: (error: unknown) => void;
   ref?: Ref<WorkspaceHandle>;
 }
@@ -73,7 +77,13 @@ const briefNoticeMilliseconds = 3000;
  * open note. The reader never has to think of saving, and sees changes made in the note
  * folder outside Alexandria at once.
  */
-export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
+export function Workspace({
+  bookId,
+  lastOpenNote,
+  noteTree: noteTreePanel,
+  onFailure,
+  ref,
+}: Props) {
   const {
     content,
     openingId,
@@ -102,6 +112,9 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   // The question whether an entry goes to the trash, while the reader has not answered it.
   const [trashQuestion, setTrashQuestion] = useState<TrashQuestion>();
   const editorRef = useRef<NoteEditorHandle>(null);
+  const noteTreeRef = useRef<HTMLDivElement>(null);
+  const noteTreeToggleRef = useRef<HTMLButtonElement>(null);
+  useDrawerDismissal(noteTreePanel, [noteTreeRef, noteTreeToggleRef]);
   // A note just created: the editor takes the focus once it shows it.
   const focusEditorFor = useRef<NotePath>(undefined);
   // Counts the changes in the note folder: images load anew after each, a file may have changed.
@@ -293,6 +306,8 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     switch (target.kind) {
       case 'note':
         openNote(target.path);
+        // The reader chose the note; as a drawer, the tree would now cover it.
+        noteTreePanel.closeDrawer();
         return;
       case 'folder':
         setSelected(target);
@@ -470,34 +485,50 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   };
 
   return (
-    <section className="workspace" aria-label="Arbeitsbereich">
-      <NoteTree
-        // Until this machine's collapsed folders are known, the tree would show them open.
-        entries={collapsedFolders.loaded ? tree : []}
-        openNote={note?.path}
-        openNoteUnsaved={note?.status === 'unsaved' || note?.status === 'saveFailed'}
-        selected={selected}
-        collapsedFolders={collapsedFolders.collapsed}
-        newEntry={newEntry}
-        renamedEntry={renamedEntry}
-        naming={naming}
-        onClick={clickInTree}
-        onRightClick={rightClickInTree}
-        onNewEntry={(kind) => {
-          startNaming(kind, selected);
-        }}
-        onRenameSelected={() => {
-          startRenaming(selected);
-        }}
-        onDeleteSelected={() => {
-          void deleteEntry(selected);
-        }}
-        onMove={(entry, folder) => {
-          void moveEntry(entry, folder);
-        }}
-        onOpenFolder={reveal}
-        notice={treeNotice}
-      />
+    <section className="workspace" aria-label="Arbeitsbereich" data-note-tree={noteTreePanel.shown}>
+      <div className="workspace-head">
+        <SidePanelToggle
+          ref={noteTreeToggleRef}
+          className="note-tree-toggle"
+          label="Notizbaum ein-/ausblenden"
+          panel={noteTreePanel}
+        />
+        {note !== undefined && (
+          <>
+            <p className="note-name small mute">{note.path}</p>
+            <SaveStatus status={note.status} />
+          </>
+        )}
+      </div>
+      <div className="note-tree-panel" ref={noteTreeRef}>
+        <NoteTree
+          // Until this machine's collapsed folders are known, the tree would show them open.
+          entries={collapsedFolders.loaded ? tree : []}
+          openNote={note?.path}
+          openNoteUnsaved={note?.status === 'unsaved' || note?.status === 'saveFailed'}
+          selected={selected}
+          collapsedFolders={collapsedFolders.collapsed}
+          newEntry={newEntry}
+          renamedEntry={renamedEntry}
+          naming={naming}
+          onClick={clickInTree}
+          onRightClick={rightClickInTree}
+          onNewEntry={(kind) => {
+            startNaming(kind, selected);
+          }}
+          onRenameSelected={() => {
+            startRenaming(selected);
+          }}
+          onDeleteSelected={() => {
+            void deleteEntry(selected);
+          }}
+          onMove={(entry, folder) => {
+            void moveEntry(entry, folder);
+          }}
+          onOpenFolder={reveal}
+          notice={treeNotice}
+        />
+      </div>
       <div className="note-editor">
         {note === undefined ? (
           <>
@@ -509,10 +540,6 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
           </>
         ) : (
           <>
-            <div className="note-head">
-              <p className="note-name small mute">{note.path}</p>
-              <SaveStatus status={note.status} />
-            </div>
             <NoteEditor
               // A renamed note keeps its editor, with its undo history; another note gets its own.
               key={openingId}

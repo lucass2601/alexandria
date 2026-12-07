@@ -1,6 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { NotePath } from '../../shared/api';
+import { sidePanels, type NotePath, type SidePanel } from '../../shared/api';
 import { isFileNotFound, writeFileAtomically } from './files';
 
 /** What this machine remembers about itself. Lives in the app data folder and is never synced. */
@@ -10,6 +10,8 @@ export interface MachineSettings {
   workspaceWidth?: number;
   /** The folders of the note tree the reader collapsed, by book ID. */
   collapsedNoteFolders?: Readonly<Record<string, readonly NotePath[]>>;
+  /** The side panels the reader collapsed in a wide window, for all books. */
+  collapsedSidePanels?: readonly SidePanel[];
 }
 
 const settingsFile = 'settings.json';
@@ -51,12 +53,15 @@ function parseMachineSettings(content: string): MachineSettings {
     return {};
   }
   if (!isObject(parsed)) return {};
-  const { libraryPath, workspaceWidth, collapsedNoteFolders } = parsed;
+  const { libraryPath, workspaceWidth, collapsedNoteFolders, collapsedSidePanels } = parsed;
   const settings: MachineSettings = {};
   if (typeof libraryPath === 'string') settings.libraryPath = libraryPath;
   if (isWidth(workspaceWidth)) settings.workspaceWidth = workspaceWidth;
   if (isObject(collapsedNoteFolders)) {
     settings.collapsedNoteFolders = parseCollapsedNoteFolders(collapsedNoteFolders);
+  }
+  if (Array.isArray(collapsedSidePanels)) {
+    settings.collapsedSidePanels = parseSidePanels(collapsedSidePanels);
   }
   return settings;
 }
@@ -72,6 +77,14 @@ function parseCollapsedNoteFolders(
     }
   }
   return parsed;
+}
+
+/** Keeps the side panels Alexandria knows, each once. */
+function parseSidePanels(panels: unknown[]): SidePanel[] {
+  const known = panels.filter((panel): panel is SidePanel =>
+    sidePanels.some((sidePanel) => sidePanel === panel),
+  );
+  return [...new Set(known)];
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

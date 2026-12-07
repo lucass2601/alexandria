@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import type { BookSummary, OpenedBook } from '../../../shared/api';
+import type { BookSummary, OpenedBook, SidePanel } from '../../../shared/api';
 import { bookStyleSheet } from '../reader/book-styles';
 import {
   ScrollingBookView,
   type ReadingLocation,
   type TocEntry,
 } from '../reader/scrolling-book-view';
+import { SidePanelToggle } from '../side-panels/SidePanelToggle';
+import { useDrawerDismissal, useSidePanels } from '../side-panels/use-side-panels';
 import { Workspace, type WorkspaceHandle } from '../workspace/Workspace';
 import { useWorkspaceWidth } from './use-workspace-width';
 import { WorkspaceDivider } from './WorkspaceDivider';
@@ -16,6 +18,8 @@ interface Props {
   opened: OpenedBook;
   /** The width of the workspace saved on this machine; `undefined` for its usual width. */
   workspaceWidth: number | undefined;
+  /** The side panels collapsed in a wide window, as saved on this machine. */
+  collapsedSidePanels: readonly SidePanel[];
   onBackToLibrary: () => void;
   onFailure: (error: unknown) => void;
 }
@@ -26,15 +30,27 @@ interface Props {
  * on the right the workspace with the book's notes, as wide as the reader drags it. It opens the
  * book where the reader left off and saves the reading progress while they read.
  *
- * In a narrow window the rail and the note tree give way, so that book text and editor keep room.
+ * The reader collapses the rail and the note tree with their toggles. In a narrow window both
+ * start collapsed, so that book text and editor keep room, and lie over them as drawers.
  */
-export function ReadingView({ book, opened, workspaceWidth, onBackToLibrary, onFailure }: Props) {
+export function ReadingView({
+  book,
+  opened,
+  workspaceWidth,
+  collapsedSidePanels,
+  onBackToLibrary,
+  onFailure,
+}: Props) {
   const layoutRef = useRef<HTMLDivElement>(null);
+  const railRef = useRef<HTMLElement>(null);
+  const railToggleRef = useRef<HTMLButtonElement>(null);
   const bookTextRef = useRef<HTMLElement>(null);
   const viewRef = useRef<ScrollingBookView>(undefined);
   const workspaceRef = useRef<WorkspaceHandle>(null);
   const [toc, setToc] = useState<TocEntry[]>([]);
   const workspace = useWorkspaceWidth(workspaceWidth, onFailure);
+  const sidePanels = useSidePanels(collapsedSidePanels, onFailure);
+  useDrawerDismissal(sidePanels.rail, [railRef, railToggleRef]);
   const [location, setLocation] = useState<ReadingLocation>({
     tocEntryId: undefined,
     fraction: (opened.readingProgress?.percent ?? 0) / 100,
@@ -104,8 +120,19 @@ export function ReadingView({ book, opened, workspaceWidth, onBackToLibrary, onF
       : ({ '--workspace-width': `${String(workspace.width)}px` } as CSSProperties);
 
   return (
-    <div className="reading" ref={layoutRef} style={layoutStyle}>
-      <aside className="rail">
+    <div
+      className={sidePanels.narrow ? 'reading narrow' : 'reading'}
+      data-rail={sidePanels.rail.shown}
+      ref={layoutRef}
+      style={layoutStyle}
+    >
+      <SidePanelToggle
+        ref={railToggleRef}
+        className="rail-toggle"
+        label="Inhaltsverzeichnis ein-/ausblenden"
+        panel={sidePanels.rail}
+      />
+      <aside className="rail" ref={railRef}>
         <button className="back-to-library small" onClick={() => void backToLibrary()}>
           ‹ Bibliothek
         </button>
@@ -117,6 +144,7 @@ export function ReadingView({ book, opened, workspaceWidth, onBackToLibrary, onF
             currentId={location.tocEntryId}
             onSelect={(href) => {
               viewRef.current?.goTo(href);
+              sidePanels.rail.closeDrawer();
             }}
           />
         </nav>
@@ -138,6 +166,7 @@ export function ReadingView({ book, opened, workspaceWidth, onBackToLibrary, onF
         ref={workspaceRef}
         bookId={book.bookId}
         lastOpenNote={opened.lastOpenNote}
+        noteTree={sidePanels.noteTree}
         onFailure={onFailure}
       />
     </div>

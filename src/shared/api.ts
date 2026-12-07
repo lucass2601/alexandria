@@ -245,6 +245,15 @@ export type BookToRead =
   /** The book is in the library, but this machine has no copy of it. */
   | { status: 'notOnThisMachine' };
 
+/**
+ * A side panel of the reading view the reader can collapse: the rail with the table of contents
+ * on the left, or the note tree in the workspace.
+ */
+export type SidePanel = 'rail' | 'noteTree';
+
+/** Every {@link SidePanel}. */
+export const sidePanels: readonly SidePanel[] = ['rail', 'noteTree'];
+
 /** The reader closed a system dialog without choosing anything. */
 export interface DialogCanceled {
   status: 'canceled';
@@ -373,6 +382,11 @@ export interface AlexandriaApi {
   readWorkspaceWidth(): Promise<number | undefined>;
   /** Remembers the width of the workspace on this machine, for all books. */
   saveWorkspaceWidth(width: number): Promise<void>;
+
+  /** The side panels the reader collapsed in a wide window on this machine, for all books. */
+  readCollapsedSidePanels(): Promise<SidePanel[]>;
+  /** Remembers which side panels the reader collapsed in a wide window on this machine. */
+  saveCollapsedSidePanels(panels: SidePanel[]): Promise<void>;
 }
 
 export type AlexandriaApiMethod = keyof AlexandriaApi;
@@ -410,6 +424,8 @@ export const alexandriaApiMethods = [
   'openExternalLink',
   'readWorkspaceWidth',
   'saveWorkspaceWidth',
+  'readCollapsedSidePanels',
+  'saveCollapsedSidePanels',
 ] as const satisfies readonly AlexandriaApiMethod[];
 
 type MissingApiMethod = Exclude<AlexandriaApiMethod, (typeof alexandriaApiMethods)[number]>;

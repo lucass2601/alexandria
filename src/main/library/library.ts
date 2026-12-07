@@ -21,6 +21,7 @@ import type {
   NoteVersion,
   ReadingProgress,
   SavedLibraryOpening,
+  SidePanel,
 } from '../../shared/api';
 import { isInEntry, movedPath } from '../../shared/note-tree-names';
 import { archiveBook, findArchiveEntry, readArchive, restoreBook } from './archive';
@@ -255,6 +256,17 @@ export interface Library {
    * lives in the app data folder.
    */
   saveCollapsedNoteFolders(bookId: string, folders: readonly NotePath[]): Promise<void>;
+
+  /**
+   * The side panels the reader collapsed in a wide window on this machine, for all books; none
+   * until they collapse one.
+   */
+  readCollapsedSidePanels(): Promise<SidePanel[]>;
+  /**
+   * Remembers which side panels the reader collapsed in a wide window, on this machine only: it
+   * lives in the app data folder.
+   */
+  saveCollapsedSidePanels(panels: readonly SidePanel[]): Promise<void>;
 }
 
 export function createLibrary(dependencies: LibraryDependencies): Library {
@@ -805,6 +817,16 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
           const thisBook = folders.length === 0 ? [] : [[bookId, [...folders]] as const];
           return { collapsedNoteFolders: Object.fromEntries([...otherBooks, ...thisBook]) };
         }),
+      ),
+
+    readCollapsedSidePanels: async () => [
+      ...((await machineSettingsAccess(() => readMachineSettings(appDataPath)))
+        .collapsedSidePanels ?? []),
+    ],
+
+    saveCollapsedSidePanels: (panels) =>
+      machineSettingsAccess(() =>
+        updateMachineSettings(appDataPath, () => ({ collapsedSidePanels: [...panels] })),
       ),
   };
 }

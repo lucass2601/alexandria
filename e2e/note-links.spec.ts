@@ -59,7 +59,7 @@ async function openLink(window: Page, text: string): Promise<void> {
 }
 
 function openNoteName(window: Page): Locator {
-  return window.locator('.note-head .note-name');
+  return window.locator('.workspace-head .note-name');
 }
 
 function noteNotFound(window: Page): Locator {

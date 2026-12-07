@@ -494,3 +494,24 @@ Notes for next iterations:
 - Moving is only by dragging (as in ticket); no keyboard way (cut/paste out of scope in PRD).
 - A failing move (EACCES, EBUSY on Windows, Linux dir move needs write on the dir itself) goes to the global failure banner.
 - QA by hand: dragging on Windows/macOS (drag image, cursor for refused targets), dropping a file from Explorer/Finder onto the tree (nothing happens, app does not navigate), hover-open timing, moving inside a synced folder (OneDrive/iCloud), moving the open note while typing, look of the highlight and the notice.
+
+## #24 Leisten ein- und ausklappen (2026-12-07) — done
+Why picked: per-machine settings main/renderer + reading view layout = integration point; #28 (live preview blocks) is a standard feature.
+Built:
+- shared/api: SidePanel = 'rail' | 'noteTree', sidePanels list; readCollapsedSidePanels / saveCollapsedSidePanels. Library module: same ops, settings.json `collapsedSidePanels: SidePanel[]` (machineSettingsAccess queue, last save wins). Parse: no list -> unset; unknown values dropped, duplicates once, saved order kept.
+- App.tsx reads workspace width + collapsed side panels before showing the reading view (no flash).
+- renderer/side-panels/ (own folder: used by screens/ReadingView and workspace/Workspace, avoids a cycle between those folders):
+  - useSidePanels(saved, onFailure) -> {narrow, rail, noteTree: SidePanelControl{shown docked|collapsed|drawer, toggle, closeDrawer}}. Narrow = matchMedia('(width < 1000px)'): the only place of the breakpoint now (CSS media query removed; `.reading.narrow` class). Wide: toggle saves (beforeClose waits). Narrow: one drawer at most, never saved, reset when the window crosses 1000px.
+  - useDrawerDismissal(panel, [drawerRef, toggleRef]): pointerdown (capture) beside -> close; Escape -> close unless defaultPrevented or in a dialog element; clicks inside an open dialog are not "beside" (trash question etc.). Book text is in iframes: their clicks never reach the document -> window blur with document.activeElement = iframe closes too (mutation-checked).
+  - SidePanelToggle: button with title + aria-label („Inhaltsverzeichnis ein-/ausblenden“, „Notizbaum ein-/ausblenden“), aria-expanded (docked or drawer), inline SVG sidebar icon.
+- ReadingView: rail toggle absolutely positioned top-left of `.reading` (over the rail beside „‹ Bibliothek“, or over the book text padding when collapsed); data-rail on `.reading`; grid children have explicit columns, collapsed/drawer rail -> --rail-width 0 (the clamp of the workspace width follows, divider keeps working). TOC choice closes the drawer.
+- Workspace: new `.workspace-head` (toggle + note name + save state; always there, also without note) replaces `.note-head` inside the editor; NoteTree wrapped in `.note-tree-panel` (grid col 1, rows 1/-1; drawer: absolute in row 2 below the head, so the toggle stays reachable). data-note-tree on the section. Choosing a note in the tree closes the drawer; creating/naming does not.
+- NoteTree name field: Escape now preventDefault() -> cancels naming only, drawer stays (mutation-checked).
+- Narrow layout unchanged otherwise: divider hidden, workspace minmax(280px, 45%) (not the dragged width).
+- GLOSSARY: Leiste, Schublade.
+- Tests: collapsed-side-panels.test.ts (10). e2e reading-layout.spec: wide (buttons + tooltip + aria-expanded, book text x=0 and +200px, editor +150px, divider drag while collapsed, other book, restart) and narrow (replaces old narrow test: both collapsed, rail drawer over text closes on chapter / Escape / click into book text iframe; tree drawer: create note + folder keep it, right-click menu rename + Escape in field keeps it, choosing a note / Escape / click in editor close it; narrow-opened not kept when going wide nor after restart). note-links.spec selector `.note-head` -> `.workspace-head`.
+- `npm run check` green: unit 261/261, e2e 94/94.
+Notes for next iterations:
+- With the rail collapsed, „‹ Bibliothek“ is hidden too (one click on the toggle brings it back). If QA dislikes it, show a back button beside the floating toggle.
+- Opening a drawer does not move focus into it (Tab from the rail toggle goes into the rail, since it follows in DOM order; the note tree toggle comes before the tree too).
+- QA by hand: look of the toggles and drawer shadow, toggle over scrolling book text when the rail is collapsed, drawers on Windows/macOS, resizing across 1000px while a drawer is open, Escape on macOS, touchpad clicks into the book text closing the rail drawer.

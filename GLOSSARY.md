@@ -88,6 +88,16 @@ Der Teil der Leseansicht rechts neben dem Buchtext, mit dem **Notizbaum** des **
 _Code_: `workspace`
 _Avoid_: Seitenleiste, Panel
 
+**Leiste**:
+Einer der beiden Teile der Leseansicht, die der Leser mit ihrem Knopf ein- und ausklappt: die linke Leiste mit Inhaltsverzeichnis und Lesefortschritt, und der **Notizbaum** im **Arbeitsbereich**. Im breiten Fenster (ab 1000 px) gibt eine eingeklappte Leiste ihren Platz dem Buchtext bzw. dem Editor; dieser Rechner merkt sich das für alle **Bücher**. Im schmalen Fenster sind beide eingeklappt und legen sich auf Knopfdruck als **Schublade** über den Inhalt.
+_Code_: `SidePanel` (`rail`, `noteTree`)
+_Avoid_: Sidebar, Panel
+
+**Schublade**:
+Eine **Leiste**, die im schmalen Fenster über dem Inhalt liegt, bis der Leser darin ein Kapitel oder eine **Notiz** gewählt, Esc gedrückt oder daneben geklickt hat. Was der Leser als Schublade öffnet, merkt sich Alexandria nicht.
+_Code_: `drawer`
+_Avoid_: Overlay, Popover
+
 **Live-Vorschau**:
 Wie der Editor eine **Notiz** zeigt: formatiert, die Markdown-Zeichen nur in den Zeilen, in denen der Nutzer gerade schreibt (Cursor oder Auswahl, solange der Editor den Fokus hat). Sie ändert nur die Darstellung, nie den Text der Datei (ADR 0014).
 _Code_: `livePreview`

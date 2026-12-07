@@ -425,7 +425,11 @@ function EntryNameField({ label, initialName, naming }: EntryNameFieldProps) {
         }}
         onKeyDown={(event) => {
           if (event.key === 'Enter') confirm();
-          if (event.key === 'Escape') cancel();
+          if (event.key === 'Escape') {
+            // Escape cancels the name only; a drawer around the tree stays.
+            event.preventDefault();
+            cancel();
+          }
         }}
         onBlur={() => {
           // A click elsewhere confirms a name that can be given, and cancels anything else.
