@@ -515,3 +515,24 @@ Notes for next iterations:
 - With the rail collapsed, „‹ Bibliothek“ is hidden too (one click on the toggle brings it back). If QA dislikes it, show a back button beside the floating toggle.
 - Opening a drawer does not move focus into it (Tab from the rail toggle goes into the rail, since it follows in DOM order; the note tree toggle comes before the tree too).
 - QA by hand: look of the toggles and drawer shadow, toggle over scrolling book text when the rail is collapsed, drawers on Windows/macOS, resizing across 1000px while a drawer is open, Escape on macOS, touchpad clicks into the book text closing the rail drawer.
+
+## #28 Live-Vorschau: Listen, Checkboxen, Zitate, Code, Trennlinien (2026-12-08) — done
+Why picked: only unblocked ticket.
+Built (all in workspace/live-preview.ts + styles.css; mechanism of #26 extended, no new module):
+- ElementPreview.styleLines takes optional attributes (used for `style: --list-depth: n`; NOT a bare `--list-depth` attribute, that silently does nothing and text-indent then pushes widgets off the line).
+- ListItem: first line `cm-preview-list-item` (padding 4px + depth*1.4em, text-indent -1.4em = hanging indent), further lines not in nested lists `cm-preview-list-text`. Depth = number of BulletList/OrderedList ancestors. Spaces before a marker stay visible (no shift between cursor line and others).
+- ListMark (element = the mark, so its own line decides): bullet list `-*+` -> BulletWidget „•“; task `- [ ]`/`- [x]` -> CheckboxWidget (input, tabIndex -1, disabled when readOnly) replacing `- [ ]`; ordered numbers stay text.
+- Checkbox click: domEventHandlers mousedown (after openLinkClicked) -> preventDefault, toggles the char inside TaskMarker (found via posAtDOM -> resolveInner ListMark -> Task -> TaskMarker), isolateHistory 'full' + userEvent input.toggle, then view.focus() so Ctrl/Cmd+Z works at once; cursor stays where it was. click handler preventDefaults so the native box never ticks itself (text alone decides). Widget ignoreEvent false (else CM skips domEventHandlers for it).
+- Blockquote: all lines `cm-preview-quote` (border-left 3px, inset, muted); own QuoteMarks (+ one space) concealed, nested quotes skipped; element = whole quote -> marks show while writing anywhere in it. List in quote: combined CSS rule keeps the quote inset.
+- FencedCode / CodeBlock: lines `cm-preview-code-block` (+ -first/-last for round corners), mono 0.88em, var(--panel). Fences (+ info string) concealed from the CodeMark to line end (not from line start: would overlap a QuoteMark conceal in a quote). Fence lines stay as empty lines with background (plugin can't hide line breaks).
+- HorizontalRule -> RuleWidget (inline-block 100%, border-top).
+- elementsShownAsSource = {Table}: iterate returns false -> nothing inside a table is formatted (also no bold in cells).
+- GLOSSARY Live-Vorschau: blocks, checkbox click is reader input, tables source.
+- Tests: e2e/live-preview.spec.ts +4 (blocks shown + nesting x offsets + quote inset/border + code mono/background + rule width + table source + file unchanged after clicking through; marks per line for list/rule, per block for quote/code; checkbox ticks/clears in file, saved, focus, Ctrl+Z twice back to original; click right after typing undone alone). Mutation-checked: without Table skip and without view.focus() tests fail. isolateHistory not mutation-checkable (toggle change never adjacent to typing, so CM would not join anyway) — kept as insurance.
+- `npm run check` green: unit 261/261, e2e 98/98.
+Notes for next iterations:
+- On the cursor line the checkbox shows as `- [ ]` source (mechanism), so it is clickable only on other lines.
+- Unfocused editor: click on a checkbox focuses with the old selection; if that was on the checkbox's line, the line flips to source (same as Obsidian focusing).
+- Continuation lines of list items keep their source spaces in addition to the padding (a few px more).
+- Table pipes get CM's default markdown highlight color (pre-existing).
+- QA by hand: look of bullets/checkbox/quote/code/rule in Inter on Windows/macOS, wrapped long list items (hanging indent), Cmd+Z on macOS after a click, checkbox in a removed (read-only) note is disabled, nested quotes (`> >`) show one line only.
