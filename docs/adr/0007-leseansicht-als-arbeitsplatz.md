@@ -11,5 +11,5 @@ Die Leseansicht zeigt das Buch und den Notizordner dauerhaft nebeneinander und g
 ## Konsequenzen
 
 - Damit sind zwei offene Fragen der Recherche beantwortet: Scrollen ist der Standard, und Notiz und KI-Chat sind gleichzeitig sichtbar. Blättern, das bei EPUB-Readern üblich ist, ist nicht vorgesehen.
-- Weil der Arbeitsbereich dauerhaft Platz braucht, ist die Leseansicht für breite Fenster am Desktop gedacht. Bei schmalem Fenster entfallen zuerst die linke Leiste und der Notizbaum. Die Lesespalte behält ihre begrenzte Zeilenlänge.
+- Weil der Arbeitsbereich dauerhaft Platz braucht, ist die Leseansicht für breite Fenster am Desktop gedacht. Bei schmalem Fenster klappen zuerst die linke Leiste und der Notizbaum ein; über ihre Knöpfe legen sie sich bei Bedarf über den Text. Die Lesespalte behält ihre begrenzte Zeilenlänge.
 - Die Platzierung des KI-Chats unter der Notiz ist ein Startpunkt, kein endgültiges Design.
