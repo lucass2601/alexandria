@@ -6,7 +6,7 @@ import {
   type ReadingLocation,
   type TocEntry,
 } from '../reader/scrolling-book-view';
-import { Workspace } from '../workspace/Workspace';
+import { Workspace, type WorkspaceHandle } from '../workspace/Workspace';
 import { useWorkspaceWidth } from './use-workspace-width';
 import { WorkspaceDivider } from './WorkspaceDivider';
 
@@ -32,6 +32,7 @@ export function ReadingView({ book, opened, workspaceWidth, onBackToLibrary, onF
   const layoutRef = useRef<HTMLDivElement>(null);
   const bookTextRef = useRef<HTMLElement>(null);
   const viewRef = useRef<ScrollingBookView>(undefined);
+  const workspaceRef = useRef<WorkspaceHandle>(null);
   const [toc, setToc] = useState<TocEntry[]>([]);
   const workspace = useWorkspaceWidth(workspaceWidth, onFailure);
   const [location, setLocation] = useState<ReadingLocation>({
@@ -84,6 +85,8 @@ export function ReadingView({ book, opened, workspaceWidth, onBackToLibrary, onF
   }, [book, opened, onFailure]);
 
   async function backToLibrary() {
+    const mayLeave = (await workspaceRef.current?.saveBeforeLeaving()) ?? true;
+    if (!mayLeave) return;
     try {
       // So that the library view shows how far the reader got.
       await window.alexandria.flushReadingProgress();
@@ -131,7 +134,12 @@ export function ReadingView({ book, opened, workspaceWidth, onBackToLibrary, onF
       </aside>
       <section className="book-text" aria-label="Buchtext" ref={bookTextRef} />
       <WorkspaceDivider layout={layoutRef} onResize={workspace.show} onResized={workspace.keep} />
-      <Workspace bookId={book.bookId} lastOpenNote={opened.lastOpenNote} onFailure={onFailure} />
+      <Workspace
+        ref={workspaceRef}
+        bookId={book.bookId}
+        lastOpenNote={opened.lastOpenNote}
+        onFailure={onFailure}
+      />
     </div>
   );
 }

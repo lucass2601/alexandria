@@ -100,3 +100,13 @@ export async function withEmptyClipboard(app: ElectronApplication, step: () => P
     await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), before);
   }
 }
+
+/**
+ * Closes the window as the reader does with its close button, without waiting for it to go: the
+ * app may still ask the reader first. `app.waitForEvent('close')` waits until the app is gone.
+ */
+export async function closeWindow(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ BrowserWindow }) => {
+    BrowserWindow.getAllWindows()[0]?.close();
+  });
+}

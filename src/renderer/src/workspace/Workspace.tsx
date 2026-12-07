@@ -1,10 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import type { NotePath, NoteTreeCreation, NoteTreeEntry } from '../../../shared/api';
 import { noteImageUrl } from '../../../shared/note-images';
 import { ConflictDialog } from './ConflictDialog';
 import type { ImageDisplay } from './live-preview';
+import { LossWarningDialog } from './LossWarningDialog';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
 import { linkTargetOf } from './note-links';
+import { noteNameOf } from './note-names';
 import { NoteTree, type NewEntryKind } from './NoteTree';
 import { useOpenNote, type OpenNote } from './use-open-note';
 
@@ -13,6 +24,16 @@ interface Props {
   /** The note of this book opened last; it opens again. */
   lastOpenNote: NotePath | undefined;
   onFailure: (error: unknown) => void;
+  ref?: Ref<WorkspaceHandle>;
+}
+
+/** What the reading view can ask of its workspace. */
+export interface WorkspaceHandle {
+  /**
+   * Saves the open note at once before the reading view goes. Resolves `false` if the reader
+   * chose to stay because their input would get lost.
+   */
+  saveBeforeLeaving: () => Promise<boolean>;
 }
 
 const invalidNameNotice =
@@ -24,8 +45,9 @@ const nameTakenNotice = 'Diesen Namen gibt es hier schon.';
  * open note. The reader never has to think of saving, and sees changes made in the note
  * folder outside Alexandria at once.
  */
-export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
-  const { content, open, edit, loadFileVersion, keepOwnVersion } = useOpenNote(bookId, onFailure);
+export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
+  const { content, warning, saveBeforeLeaving, open, edit, loadFileVersion, keepOwnVersion } =
+    useOpenNote(bookId, onFailure);
   const note = content?.status === 'removed' ? undefined : content;
   const [tree, setTree] = useState<NoteTreeEntry[]>([]);
   const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<NotePath>>(new Set());
@@ -83,6 +105,12 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
       current = false;
     };
   }, [bookId, lastOpenNote, open, onFailure]);
+
+  useImperativeHandle(
+    ref,
+    () => ({ saveBeforeLeaving: () => saveBeforeLeaving('leaveReadingView') }),
+    [saveBeforeLeaving],
+  );
 
   useEffect(() => {
     if (note === undefined || note.path !== focusEditorFor.current) return;
@@ -195,7 +223,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
             />
             {note.status === 'conflict' && (
               <ConflictDialog
-                noteName={nameOf(note.path)}
+                noteName={noteNameOf(note.path)}
                 onLoadFileVersion={loadFileVersion}
                 onKeepOwnVersion={keepOwnVersion}
               />
@@ -203,6 +231,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
           </>
         )}
       </div>
+      {warning !== undefined && <LossWarningDialog warning={warning} />}
     </section>
   );
 }
@@ -259,11 +288,6 @@ function imageOfNote(
 function folderOf(path: NotePath): NotePath {
   const end = path.lastIndexOf('/');
   return end === -1 ? '' : path.slice(0, end);
-}
-
-/** The name of a note or subfolder, the last part of its path. */
-function nameOf(path: NotePath): string {
-  return path.slice(path.lastIndexOf('/') + 1);
 }
 
 /** Whether the tree has the folder; the note folder itself (`''`) it always has. */

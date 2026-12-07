@@ -324,14 +324,28 @@ export function apiChannel(method: AlexandriaApiMethod): string {
   return `alexandria:${method}`;
 }
 
+/**
+ * What the renderer answers when the app is about to close: close it, or keep it open because the
+ * reader canceled.
+ */
+export type CloseAnswer = 'close' | 'cancel';
+
 /** What the renderer learns from the main process, beside the API methods. */
 export interface AlexandriaEvents {
   /**
    * Registers work that must be done before the app closes, such as saving what the reader has
    * not saved yet. When the reader closes the app, the main process waits for all registered
-   * work, without asking the reader anything. Returns a function that unregisters the work.
+   * work. Returns a function that unregisters the work.
    */
   beforeClose(work: () => Promise<void>): () => void;
+  /**
+   * Registers a question whether the app may close, such as whether the reader's input may get
+   * lost. It is asked when the reader closes the app, at the same time as the work registered with
+   * {@link beforeClose}; the app stays open if any question answers `'cancel'`. A question that
+   * shows the reader a warning calls `askingReader` first: the main process then waits for the
+   * answer as long as the reader takes. Returns a function that unregisters the question.
+   */
+  askBeforeClose(question: (askingReader: () => void) => Promise<CloseAnswer>): () => void;
   /**
    * Registers a listener for changes in the watched note folder (see
    * {@link AlexandriaApi.watchNoteFolder}). Returns a function that unregisters it.
@@ -346,8 +360,13 @@ export interface AlexandriaEvents {
 
 /** The main process tells the renderer that the app is about to close. */
 export const closeRequestedChannel = 'alexandria:closeRequested';
-/** The renderer tells the main process that its work before closing is done. */
-export const readyToCloseChannel = 'alexandria:readyToClose';
+/**
+ * The renderer shows the reader a warning before closing: the main process waits for the answer as
+ * long as the reader takes.
+ */
+export const askingBeforeCloseChannel = 'alexandria:askingBeforeClose';
+/** The renderer tells the main process whether the app may close, with a {@link CloseAnswer}. */
+export const closeAnsweredChannel = 'alexandria:closeAnswered';
 /** The main process tells the renderer of a change in the watched note folder. */
 export const noteFolderChangedChannel = 'alexandria:noteFolderChanged';
 /** The main process tells the renderer that the reader asked to save at once. */

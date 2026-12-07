@@ -1,14 +1,14 @@
-import { chmod } from 'node:fs/promises';
 import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import {
   createNote,
   editor,
+  failToSave,
   noteFile,
-  notePath,
   noteTree,
   readBook,
   readBookWithSavedNote,
   saveStatus,
+  unprotectNoteFolder,
 } from './notes';
 import { removeTemporaryFolders, temporaryFolder } from './support';
 
@@ -32,23 +32,6 @@ function unsavedDot(window: Page, name: string) {
 
 function saveStatusDot(window: Page) {
   return saveStatus(window).getByText('●');
-}
-
-/** Makes the note folder read-only: notes are written through a temporary file beside them. */
-async function protectNoteFolder(libraryPath: string): Promise<void> {
-  await chmod(notePath(libraryPath), 0o555);
-}
-
-async function unprotectNoteFolder(libraryPath: string): Promise<void> {
-  await chmod(notePath(libraryPath), 0o755);
-}
-
-/** Reads a saved note, then types into it while its folder is read-only, until saving fails. */
-async function failToSave(libraryPath: string, window: Page): Promise<void> {
-  await protectNoteFolder(libraryPath);
-  await editor(window).press('End');
-  await editor(window).pressSequentially(' und mehr');
-  await expect(saveStatus(window)).toHaveText('⚠ Nicht gespeichert');
 }
 
 /** The shortcut of „Speichern“ in the application menu; `undefined` without such an entry. */

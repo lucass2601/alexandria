@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { app, BrowserWindow, shell } from 'electron';
 import { noteFolderChangedChannel, saveRequestedChannel } from '../shared/api';
 import { createAppApi } from './app-api';
-import { saveBeforeClosing } from './closing';
+import { closeWhenRendererAgrees } from './closing';
 import { offerContextMenu } from './context-menu';
 import { systemDialogs } from './dialogs';
 import { serveApi } from './ipc';
@@ -50,9 +50,16 @@ function createMainWindow(library: Library): BrowserWindow {
   window.once('ready-to-show', () => {
     window.show();
   });
-  // Nothing the reader has done gets lost: first the renderer hands over what is pending, then
-  // the library writes what it still holds back.
-  saveBeforeClosing(window, () => library.flushReadingProgress());
+  // Nothing the reader has done gets lost: first the renderer hands over what is pending, or asks
+  // the reader if their input would get lost anyway, then the library writes what it still holds
+  // back.
+  closeWhenRendererAgrees(window, {
+    afterRenderer: () => library.flushReadingProgress(),
+    onCanceled: () => {
+      // The reader kept the app open; closing the window later must not quit it on macOS.
+      quitting = false;
+    },
+  });
   window.on('closed', () => {
     mainWindow = undefined;
     // Closing the window held up quitting; on macOS the app would otherwise stay open.

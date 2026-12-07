@@ -2,9 +2,11 @@ import { rename, rm } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 import {
   changeOutside,
+  closeDespiteLossWarning,
   createNote,
   editor,
   expectTextInEditor,
+  lossWarning,
   noteFile,
   notePath,
   noteTree,
@@ -14,7 +16,13 @@ import {
   saveStatus,
   textInEditor,
 } from './notes';
-import { launchApp, removeTemporaryFolders, temporaryFolder, withEmptyClipboard } from './support';
+import {
+  closeWindow,
+  launchApp,
+  removeTemporaryFolders,
+  temporaryFolder,
+  withEmptyClipboard,
+} from './support';
 
 test.afterEach(removeTemporaryFolders);
 
@@ -282,14 +290,26 @@ test.describe('changes outside Alexandria', () => {
     await app.close();
   });
 
-  test('closing the app while the reader has not decided does not write the note', async () => {
+  test('closing the app while the reader has not decided warns first, and closing anyway does not write the note', async () => {
     const libraryPath = await temporaryFolder();
     const { app, window } = await readBookWithSavedNote(libraryPath, 'Erste Fassung');
 
     await editor(window).fill('Meine Fassung');
     await changeOutside(libraryPath, 'Gedanken.md', 'Vom anderen Rechner');
     await expect(conflictDialog(window)).toBeVisible();
-    await app.close();
+    await closeWindow(app);
+
+    await expect(lossWarning(window)).toContainText(
+      'Deine Änderungen an ‚Gedanken‘ konnten nicht gespeichert werden.',
+    );
+    // The warning lies above the question which version counts, which stays open until decided.
+    await lossWarning(window).getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(lossWarning(window)).toHaveCount(0);
+    await expect(conflictDialog(window)).toBeVisible();
+    await expectTextInEditor(window, 'Meine Fassung');
+
+    await closeWindow(app);
+    await closeDespiteLossWarning(app, window);
 
     expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Vom anderen Rechner');
   });
@@ -305,7 +325,12 @@ test.describe('changes outside Alexandria', () => {
     await expectTextInEditor(window, 'Noch nicht gespeichert');
     await expect(noteTree(window).getByRole('button', { name: 'Gedanken' })).toHaveCount(0);
     await afterSavingDelay(window);
-    await app.close();
+    await closeWindow(app);
+    // The input would get lost: the reader is asked first.
+    await expect(lossWarning(window)).toContainText(
+      'Deine Änderungen an ‚Gedanken‘ konnten nicht gespeichert werden.',
+    );
+    await closeDespiteLossWarning(app, window);
     await expect(noteFile(libraryPath, 'Gedanken.md')).rejects.toThrow();
   });
 
@@ -328,6 +353,7 @@ test.describe('changes outside Alexandria', () => {
         .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
         .toBe('Noch nicht gespeichert');
     });
-    await app.close();
+    await closeWindow(app);
+    await closeDespiteLossWarning(app, window);
   });
 });

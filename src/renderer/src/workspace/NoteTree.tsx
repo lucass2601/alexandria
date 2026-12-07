@@ -1,5 +1,6 @@
 import { useState, type MouseEvent } from 'react';
 import type { NotePath, NoteTreeEntry } from '../../../shared/api';
+import { withoutNoteExtension } from './note-names';
 
 /** The kind of entry the reader is naming in the tree. */
 export type NewEntryKind = 'note' | 'folder';
@@ -152,8 +153,4 @@ function NewEntryName({ kind, notice, onNamed, onCanceled }: NewEntryNameProps) 
       )}
     </li>
   );
-}
-
-function withoutNoteExtension(name: string): string {
-  return name.replace(/\.md$/i, '');
 }

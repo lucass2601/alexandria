@@ -1,8 +1,8 @@
 // Helpers for the end-to-end tests of the workspace: a book with its note folder, the note tree
 // and the editor of the open note.
-import { readFile, writeFile } from 'node:fs/promises';
+import { chmod, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import { writeEpub, type TestEpub } from '../test-support/epub';
 import {
   answerOpenDialogWith,
@@ -90,4 +90,43 @@ export function noteFile(libraryPath: string, ...names: string[]): Promise<strin
 /** Changes a note as another program or the sync client would. */
 export function changeOutside(libraryPath: string, name: string, content: string): Promise<void> {
   return writeFile(notePath(libraryPath, name), content);
+}
+
+/** Makes the note folder read-only: notes are written through a temporary file beside them. */
+export async function protectNoteFolder(libraryPath: string): Promise<void> {
+  await chmod(notePath(libraryPath), 0o555);
+}
+
+export async function unprotectNoteFolder(libraryPath: string): Promise<void> {
+  await chmod(notePath(libraryPath), 0o755);
+}
+
+/** Reads a saved note, then types into it while its folder is read-only, until saving fails. */
+export async function failToSave(libraryPath: string, window: Page): Promise<void> {
+  await protectNoteFolder(libraryPath);
+  await editor(window).press('End');
+  await editor(window).pressSequentially(' und mehr');
+  await expect(saveStatus(window)).toHaveText('⚠ Nicht gespeichert');
+}
+
+/** The warning that the reader's input in the open note would get lost. */
+export function lossWarning(window: Page) {
+  return window.getByRole('dialog', { name: 'Nicht gespeichert' });
+}
+
+/**
+ * Answers the warning that input would get lost with „Trotzdem schließen“ and waits until the app
+ * is gone.
+ */
+export async function closeDespiteLossWarning(
+  app: ElectronApplication,
+  window: Page,
+): Promise<void> {
+  const closed = app.waitForEvent('close');
+  // A click through the mouse would wait for the window to take the mouse button's release, but
+  // the window is gone by then.
+  await lossWarning(window)
+    .getByRole('button', { name: 'Trotzdem schließen' })
+    .dispatchEvent('click');
+  await closed;
 }

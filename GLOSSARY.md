@@ -88,6 +88,11 @@ Wie weit die Eingaben in der offenen **Notiz** auf der Platte sind: _gespeichert
 _Code_: `EditorContent['status']`
 _Avoid_: Dirty-Flag, Sync-Status
 
+**Verlustwarnung**:
+Die Rückfrage, bevor Eingaben in der offenen **Notiz** verloren gingen: „Deine Änderungen an ‚<Name>‘ konnten nicht gespeichert werden.“ mit [Abbrechen] und [Trotzdem <Aktion>]. Bevor der Nutzer die **Notiz** verlässt (App schließen, Leseansicht verlassen, andere **Notiz** öffnen), speichert Alexandria sofort; die Rückfrage kommt nur, wenn danach noch etwas verloren ginge, d. h. im **Speicherzustand** _Speichern fehlgeschlagen_, _Konflikt_ oder _entfernt_. „Trotzdem“ schreibt im Konflikt nichts.
+_Code_: `LossWarning`, `saveBeforeLeaving`
+_Avoid_: Ungespeichert-Dialog, Schließen-Bestätigung
+
 **Textreferenz** _(noch nicht konzipiert, nach dem MVP)_:
 Ein Verweis aus einer **Notiz** auf genau eine Stelle in einem **Buch**.
 _Code_: `textReference`

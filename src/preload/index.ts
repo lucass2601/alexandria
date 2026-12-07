@@ -2,12 +2,14 @@ import { contextBridge, ipcRenderer } from 'electron';
 import {
   alexandriaApiMethods,
   apiChannel,
+  askingBeforeCloseChannel,
+  closeAnsweredChannel,
   closeRequestedChannel,
   noteFolderChangedChannel,
-  readyToCloseChannel,
   saveRequestedChannel,
   type AlexandriaApi,
   type AlexandriaEvents,
+  type CloseAnswer,
   type NoteFolderChange,
 } from '../shared/api';
 
@@ -19,23 +21,42 @@ const api = Object.fromEntries(
   ]),
 ) as unknown as AlexandriaApi;
 
-// Work the renderer registered to be done before the app closes.
-const workBeforeClose = new Set<() => Promise<void>>();
+// What the renderer registered to be done or asked before the app closes.
+type CloseQuestion = (askingReader: () => void) => Promise<CloseAnswer>;
+const questionsBeforeClose = new Set<CloseQuestion>();
 
 ipcRenderer.on(closeRequestedChannel, () => {
-  // Failed work must not keep the app from closing; the main process closes anyway.
-  void Promise.allSettled([...workBeforeClose].map((work) => work())).then(() => {
-    ipcRenderer.send(readyToCloseChannel);
-  });
+  function askingReader() {
+    ipcRenderer.send(askingBeforeCloseChannel);
+  }
+  // Failed work must not keep the app from closing; only the reader's „Abbrechen“ does.
+  void Promise.allSettled([...questionsBeforeClose].map((question) => question(askingReader))).then(
+    (answers) => {
+      const canceled = answers.some(
+        (answer) => answer.status === 'fulfilled' && answer.value === 'cancel',
+      );
+      const answer: CloseAnswer = canceled ? 'cancel' : 'close';
+      ipcRenderer.send(closeAnsweredChannel, answer);
+    },
+  );
 });
+
+function askBeforeClose(question: CloseQuestion): () => void {
+  questionsBeforeClose.add(question);
+  return () => {
+    questionsBeforeClose.delete(question);
+  };
+}
 
 const events: AlexandriaEvents = {
   beforeClose(work) {
-    workBeforeClose.add(work);
-    return () => {
-      workBeforeClose.delete(work);
-    };
+    return askBeforeClose(async () => {
+      await work();
+      return 'close';
+    });
   },
+
+  askBeforeClose,
 
   onNoteFolderChange(listener) {
     function onChange(_event: unknown, change: NoteFolderChange) {

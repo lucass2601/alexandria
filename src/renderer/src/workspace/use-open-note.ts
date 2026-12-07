@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NoteFolderChange, NotePath, NoteSaving, NoteVersion } from '../../../shared/api';
+import { noteNameOf } from './note-names';
 
 /** How long after the reader's last input the note is saved. */
 const savingDelayMilliseconds = 1000;
@@ -34,7 +35,7 @@ export type EditorContent =
    * input stays visible until another note opens, but it is never saved: Alexandria does not
    * create the note again.
    */
-  | { status: 'removed'; content: string };
+  | { status: 'removed'; path: NotePath; content: string };
 
 /** A note open in the editor, with how far the reader's input is saved. */
 export type OpenNote = Exclude<EditorContent, { status: 'removed' }>;
@@ -42,12 +43,45 @@ export type OpenNote = Exclude<EditorContent, { status: 'removed' }>;
 /** A note open in the editor whose input is still to be saved. */
 type PendingInput = Extract<EditorContent, { status: 'unsaved' | 'saveFailed' }>;
 
+/**
+ * What the reader is about to do that leaves the open note behind. Renaming, moving and deleting
+ * the open note will join them.
+ */
+export type LeavingAction = 'closeApp' | 'leaveReadingView' | 'openOtherNote';
+
+/**
+ * A warning that the reader's input in the open note would get lost if they went on: saving it
+ * failed, a conflict is open, or the note was removed outside Alexandria with input in it.
+ */
+export interface LossWarning {
+  /** The note as the note tree names it. */
+  noteName: string;
+  /** What the reader is about to do. */
+  action: LeavingAction;
+  /** „Abbrechen“: everything stays as it was, the input stays in the editor. */
+  cancel: () => void;
+  /** „Trotzdem …“: the reader goes on and gives up the input. A conflict's file stays untouched. */
+  goOnAnyway: () => void;
+}
+
 /** What the editor can do with the open note. */
 export interface OpenNoteControls {
   /** What the editor shows; `undefined` while no note is open. */
   content: EditorContent | undefined;
-  /** Saves the open note first, then opens another one and remembers it as the last open note. */
-  open: (path: NotePath) => Promise<void>;
+  /** The warning the reader has to answer; `undefined` while there is none. */
+  warning: LossWarning | undefined;
+  /**
+   * Saves the open note at once before the reader leaves it. Resolves `true` if they may go on:
+   * nothing gets lost, or they chose „Trotzdem …“ in the warning. `false`: they chose
+   * „Abbrechen“. `onAsking` is called just before the warning shows.
+   */
+  saveBeforeLeaving: (action: LeavingAction, onAsking?: () => void) => Promise<boolean>;
+  /**
+   * Saves the open note first, then opens another one and remembers it as the last open note. If
+   * the input of the open note would get lost, asks the reader first. Resolves `false` if they
+   * chose to stay.
+   */
+  open: (path: NotePath) => Promise<boolean>;
   /** The reader changed the content; it is saved about a second after the last change. */
   edit: (content: string) => void;
   /** Resolves a conflict: the editor shows the note as it is in the file. */
@@ -73,6 +107,9 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
   const saving = useRef(Promise.resolve());
   // The editor went: no more tries by itself.
   const gone = useRef(false);
+  const [warning, setWarning] = useState<LossWarning>();
+  // Answers the warning shown: `true` to go on anyway.
+  const answerWarning = useRef<(goOn: boolean) => void>(undefined);
 
   const show = useCallback((next: EditorContent | undefined) => {
     current.current = next;
@@ -108,9 +145,40 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
     return trySaving();
   }, [bookId, show, saveLater]);
 
-  const open = useCallback(
-    async (path: NotePath) => {
+  const saveBeforeLeaving = useCallback(
+    async (action: LeavingAction, onAsking?: () => void): Promise<boolean> => {
       await saveNow();
+      const now = current.current;
+      if (!wouldLoseInput(now)) return true;
+      onAsking?.();
+      // Only the newest action is asked for: an older warning still open counts as „Abbrechen“.
+      answerWarning.current?.(false);
+      return new Promise((resolve) => {
+        function answer(goOn: boolean) {
+          if (answerWarning.current !== answer) return;
+          answerWarning.current = undefined;
+          setWarning(undefined);
+          resolve(goOn);
+        }
+        answerWarning.current = answer;
+        setWarning({
+          noteName: noteNameOf(now.path),
+          action,
+          cancel: () => {
+            answer(false);
+          },
+          goOnAnyway: () => {
+            answer(true);
+          },
+        });
+      });
+    },
+    [saveNow],
+  );
+
+  const open = useCallback(
+    async (path: NotePath): Promise<boolean> => {
+      if (!(await saveBeforeLeaving('openOtherNote'))) return false;
       try {
         const opening = await window.alexandria.openNote(bookId, path);
         show(
@@ -121,8 +189,9 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
       } catch (error) {
         onFailure(error);
       }
+      return true;
     },
-    [bookId, saveNow, onFailure, show],
+    [bookId, saveBeforeLeaving, onFailure, show],
   );
 
   const edit = useCallback(
@@ -181,18 +250,35 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
     };
   }, [saveNow]);
 
-  // Nothing the reader typed gets lost: saved at once when the app closes or the view goes.
+  // Nothing the reader typed gets lost: saved at once when the app closes, and the reader is asked
+  // if it would get lost anyway.
+  useEffect(
+    () =>
+      window.alexandria.askBeforeClose(async (askingReader) =>
+        (await saveBeforeLeaving('closeApp', askingReader)) ? 'close' : 'cancel',
+      ),
+    [saveBeforeLeaving],
+  );
+
+  // Saved at once when the editor goes, e.g. with the reading view.
   useEffect(() => {
     gone.current = false;
-    const unregister = window.alexandria.beforeClose(saveNow);
     return () => {
-      unregister();
       gone.current = true;
+      answerWarning.current?.(false);
       void saveNow();
     };
   }, [saveNow]);
 
-  return { content: shown, open, edit, loadFileVersion, keepOwnVersion };
+  return {
+    content: shown,
+    warning,
+    saveBeforeLeaving,
+    open,
+    edit,
+    loadFileVersion,
+    keepOwnVersion,
+  };
 }
 
 /** Strg+S, or Cmd+S on macOS: the shortcut of „Speichern“ in the menu. */
@@ -207,6 +293,20 @@ function isSaveShortcut(event: KeyboardEvent): boolean {
 
 function hasPendingInput(content: EditorContent | undefined): content is PendingInput {
   return content?.status === 'unsaved' || content?.status === 'saveFailed';
+}
+
+/**
+ * Whether the reader's input would get lost if they left the note now, after it was saved at
+ * once: saving failed, a conflict is open, or the note went outside Alexandria with input in it.
+ */
+function wouldLoseInput(
+  content: EditorContent | undefined,
+): content is Extract<EditorContent, { status: 'saveFailed' | 'conflict' | 'removed' }> {
+  return (
+    content?.status === 'saveFailed' ||
+    content?.status === 'conflict' ||
+    content?.status === 'removed'
+  );
 }
 
 /** What the editor shows after saving `savedContent` of the note at `path`. */
@@ -266,5 +366,7 @@ function afterOutsideChange(
 
 /** What stays in the editor when the open note went: the reader's unsaved input, if any. */
 function leftOver(now: OpenNote): EditorContent | undefined {
-  return now.status === 'saved' ? undefined : { status: 'removed', content: now.content };
+  return now.status === 'saved'
+    ? undefined
+    : { status: 'removed', path: now.path, content: now.content };
 }
