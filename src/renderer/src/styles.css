@@ -492,21 +492,31 @@ button:disabled {
   white-space: nowrap;
 }
 
+/* The note editor (CodeMirror 6, ADR 0014): the note in the interface font. */
 .editor {
   flex: 1;
-  width: 100%;
-  padding: 10px 4px;
-  border: 0;
-  outline: none;
-  resize: none;
-  background: transparent;
+  min-height: 0;
+}
+
+.editor .cm-editor {
+  height: 100%;
   color: var(--ink);
-  font:
-    14px/1.6 ui-monospace,
-    SFMono-Regular,
-    Menlo,
-    Consolas,
-    monospace;
+}
+
+.editor .cm-editor.cm-focused {
+  outline: none;
+}
+
+.editor .cm-scroller {
+  font: 15px/1.6 var(--ui);
+}
+
+.editor .cm-content {
+  padding: 10px 0;
+}
+
+.editor .cm-line {
+  padding: 0 4px;
 }
 
 .save-status {

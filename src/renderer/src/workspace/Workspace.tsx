@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { NotePath, NoteTreeCreation, NoteTreeEntry } from '../../../shared/api';
 import { ConflictDialog } from './ConflictDialog';
+import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
 import { NoteTree, type NewEntryKind } from './NoteTree';
 import { useOpenNote } from './use-open-note';
 
@@ -16,8 +17,8 @@ const invalidNameNotice =
 const nameTakenNotice = 'Diesen Namen gibt es hier schon.';
 
 /**
- * The workspace beside the book text (ADR 0007): the note tree of the book and an editor for
- * Markdown source. The reader never has to think of saving, and sees changes made in the note
+ * The workspace beside the book text (ADR 0007): the note tree of the book and the editor of the
+ * open note. The reader never has to think of saving, and sees changes made in the note
  * folder outside Alexandria at once.
  */
 export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
@@ -28,7 +29,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
   const [selectedFolder, setSelectedFolder] = useState(() => folderOf(lastOpenNote ?? ''));
   const [newEntry, setNewEntry] = useState<NewEntryKind>();
   const [newEntryNotice, setNewEntryNotice] = useState<string>();
-  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const editorRef = useRef<NoteEditorHandle>(null);
   // A note just created: the editor takes the focus once it shows it.
   const focusEditorFor = useRef<NotePath>(undefined);
 
@@ -161,28 +162,13 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
             <p className="no-note">Noch keine Notiz – lege links eine an</p>
             {content?.status === 'removed' && (
               // The note went outside Alexandria; the reader can still copy what they typed.
-              <textarea
-                className="editor"
-                aria-label="Notiz"
-                spellCheck={false}
-                readOnly
-                value={content.content}
-              />
+              <NoteEditor content={content.content} readOnly />
             )}
           </>
         ) : (
           <>
             <p className="note-name small mute">{note.path}</p>
-            <textarea
-              ref={editorRef}
-              className="editor"
-              aria-label="Notiz"
-              spellCheck={false}
-              value={note.content}
-              onChange={(event) => {
-                edit(event.target.value);
-              }}
-            />
+            <NoteEditor key={note.path} ref={editorRef} content={note.content} onChange={edit} />
             <p className="save-status small mute" role="status" aria-label="Speicherstand">
               {note.status === 'saved' ? 'gespeichert' : ''}
             </p>

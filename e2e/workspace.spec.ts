@@ -9,6 +9,7 @@ import {
   launchWithNewLibrary,
   removeTemporaryFolders,
   temporaryFolder,
+  withEmptyClipboard,
 } from './support';
 
 test.afterEach(removeTemporaryFolders);
@@ -43,6 +44,16 @@ function noteTree(window: Page) {
 function editor(window: Page) {
   // Exact: the name input of a new note, „Name der neuen Notiz“, must never pass for the editor.
   return window.getByRole('textbox', { name: 'Notiz', exact: true });
+}
+
+/** The text the editor shows, line by line as the reader sees it. */
+async function textInEditor(window: Page): Promise<string> {
+  const lines = await editor(window).locator('.cm-line').allTextContents();
+  return lines.join('\n');
+}
+
+async function expectTextInEditor(window: Page, text: string): Promise<void> {
+  await expect.poll(() => textInEditor(window)).toBe(text);
 }
 
 function saveStatus(window: Page) {
@@ -106,6 +117,124 @@ test('a new note is named in the note tree, opens in the editor and is saved abo
   await app.close();
 });
 
+test.describe('the editor', () => {
+  test('shows the note in the interface font, and typed text lands in the file character for character', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBook(await temporaryFolder(), libraryPath);
+    await createNote(window, 'Gedanken');
+    await expect(editor(window)).toBeFocused();
+    await expect(editor(window)).toHaveCSS('font-family', /^"Inter Variable"/);
+
+    // Enter neither continues the list nor indents: only what the reader types.
+    const typed = '- eins\n  - zwei  \n\n1. drei\n> Zitat mit **fett**, _schräg_ und `Code`\n';
+    await editor(window).pressSequentially(typed);
+
+    await expect.poll(() => noteFile(libraryPath, 'Gedanken.md')).toBe(typed);
+    await expectTextInEditor(window, typed);
+    await app.close();
+  });
+
+  test('a note formatted by another program stays as it is, except where the reader types', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBook(await temporaryFolder(), libraryPath);
+    const foreign = [
+      '* Sternchen',
+      '+ Plus',
+      '',
+      '',
+      '',
+      'Zeilenumbruch mit zwei Leerzeichen  ',
+      '| Spalte | Mitte |',
+      '|--------|:-----:|',
+      '| 1      | 2     |',
+      '\tmit Tabulator',
+      '***',
+      '__fett__ und *schräg* \\* kein Punkt',
+      'Zeile aus Windows\r',
+      '',
+    ].join('\n');
+    await changeOutside(libraryPath, 'Fremd.md', foreign);
+    await noteTree(window).getByRole('button', { name: 'Fremd' }).click();
+    await expect(editor(window)).toContainText('Sternchen');
+
+    await editor(window).click();
+    await editor(window).press('ControlOrMeta+Home');
+    await editor(window).pressSequentially('# Oben\n');
+    await editor(window).press('ControlOrMeta+End');
+    await editor(window).pressSequentially('Unten');
+
+    await expect.poll(() => noteFile(libraryPath, 'Fremd.md')).toBe(`# Oben\n${foreign}Unten`);
+    await app.close();
+  });
+
+  test('undo and redo work with the usual shortcuts, and are saved like any input', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBook(await temporaryFolder(), libraryPath);
+    await createNote(window, 'Gedanken');
+    await expect(editor(window)).toBeFocused();
+    await editor(window).pressSequentially('Erster Gedanke.');
+    // A pause ends one step of undo, as in other editors.
+    await window.waitForTimeout(800);
+    await editor(window).pressSequentially(' Zweiter Gedanke.');
+    await expect
+      .poll(() => noteFile(libraryPath, 'Gedanken.md'))
+      .toBe('Erster Gedanke. Zweiter Gedanke.');
+
+    await editor(window).press('ControlOrMeta+z');
+
+    await expectTextInEditor(window, 'Erster Gedanke.');
+    await expect.poll(() => noteFile(libraryPath, 'Gedanken.md')).toBe('Erster Gedanke.');
+
+    await editor(window).press(process.platform === 'darwin' ? 'Meta+Shift+z' : 'Control+y');
+
+    await expectTextInEditor(window, 'Erster Gedanke. Zweiter Gedanke.');
+    await expect
+      .poll(() => noteFile(libraryPath, 'Gedanken.md'))
+      .toBe('Erster Gedanke. Zweiter Gedanke.');
+    await app.close();
+  });
+
+  test('undo never reaches into the note open before', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBookWithSavedNote(libraryPath, 'Erste Notiz');
+    await changeOutside(libraryPath, 'Zweite.md', 'Zweite Notiz');
+    await noteTree(window).getByRole('button', { name: 'Zweite' }).click();
+    await expectTextInEditor(window, 'Zweite Notiz');
+
+    await editor(window).click();
+    await editor(window).press('ControlOrMeta+z');
+
+    await afterSavingDelay(window);
+    expect(await textInEditor(window)).toBe('Zweite Notiz');
+    expect(await noteFile(libraryPath, 'Zweite.md')).toBe('Zweite Notiz');
+    expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Erste Notiz');
+    await app.close();
+  });
+
+  test('formatted text pasted into the note arrives as plain text', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBook(await temporaryFolder(), libraryPath);
+    await createNote(window, 'Gedanken');
+    await expect(editor(window)).toBeFocused();
+
+    await withEmptyClipboard(app, async () => {
+      await app.evaluate(({ clipboard, ClipboardItem }) =>
+        clipboard.write([
+          new ClipboardItem({
+            'text/plain': 'Fett und schräg',
+            'text/html': '<p><b>Fett</b> und <i>schräg</i></p>',
+          }),
+        ]),
+      );
+      await editor(window).press('ControlOrMeta+v');
+    });
+
+    await expectTextInEditor(window, 'Fett und schräg');
+    await expect.poll(() => noteFile(libraryPath, 'Gedanken.md')).toBe('Fett und schräg');
+    await app.close();
+  });
+});
+
 test('closing the app saves the open note at once, and the book opens with it again', async () => {
   const appDataPath = await temporaryFolder();
   const libraryPath = await temporaryFolder();
@@ -121,7 +250,7 @@ test('closing the app saves the open note at once, and the book opens with it ag
   const restarted = await launchApp(appDataPath);
   const restartedWindow = await restarted.firstWindow();
   await openBook(restartedWindow);
-  await expect(editor(restartedWindow)).toHaveValue('Kurz vor dem Schließen');
+  await expectTextInEditor(restartedWindow, 'Kurz vor dem Schließen');
   await expect(noteTree(restartedWindow).getByRole('button', { name: 'Gedanken' })).toHaveAttribute(
     'aria-current',
     'true',
@@ -182,7 +311,7 @@ test.describe('changes outside Alexandria', () => {
 
     await changeOutside(libraryPath, 'Gedanken.md', 'Vom anderen Rechner');
 
-    await expect(editor(window)).toHaveValue('Vom anderen Rechner');
+    await expectTextInEditor(window, 'Vom anderen Rechner');
     await expect(saveStatus(window)).toHaveText('gespeichert');
     await expect(conflictDialog(window)).toHaveCount(0);
     await app.close();
@@ -198,7 +327,7 @@ test.describe('changes outside Alexandria', () => {
     await expect(conflictDialog(window)).toBeVisible();
     await afterSavingDelay(window);
     expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Vom anderen Rechner');
-    await expect(editor(window)).toHaveValue('Meine Fassung');
+    await expectTextInEditor(window, 'Meine Fassung');
 
     await conflictDialog(window).getByRole('button', { name: 'Meine Fassung behalten' }).click();
 
@@ -217,7 +346,7 @@ test.describe('changes outside Alexandria', () => {
     await conflictDialog(window).getByRole('button', { name: 'Datei-Fassung laden' }).click();
 
     await expect(conflictDialog(window)).toHaveCount(0);
-    await expect(editor(window)).toHaveValue('Vom anderen Rechner');
+    await expectTextInEditor(window, 'Vom anderen Rechner');
     await expect(saveStatus(window)).toHaveText('gespeichert');
     await afterSavingDelay(window);
     expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Vom anderen Rechner');
@@ -244,10 +373,32 @@ test.describe('changes outside Alexandria', () => {
     await rm(notePath(libraryPath, 'Gedanken.md'));
 
     await expect(window.getByText('Noch keine Notiz – lege links eine an')).toBeVisible();
-    await expect(editor(window)).toHaveValue('Noch nicht gespeichert');
+    await expectTextInEditor(window, 'Noch nicht gespeichert');
     await expect(noteTree(window).getByRole('button', { name: 'Gedanken' })).toHaveCount(0);
     await afterSavingDelay(window);
     await app.close();
     await expect(noteFile(libraryPath, 'Gedanken.md')).rejects.toThrow();
+  });
+
+  test('the unsaved input of a note deleted outside can be copied, but not edited', async () => {
+    const libraryPath = await temporaryFolder();
+    const { app, window } = await readBookWithSavedNote(libraryPath, 'Erste Fassung');
+    await editor(window).fill('Noch nicht gespeichert');
+    await rm(notePath(libraryPath, 'Gedanken.md'));
+    await expect(window.getByText('Noch keine Notiz – lege links eine an')).toBeVisible();
+
+    await editor(window).click();
+    await editor(window).press('End');
+    await editor(window).pressSequentially(' und mehr');
+    await expectTextInEditor(window, 'Noch nicht gespeichert');
+
+    await withEmptyClipboard(app, async () => {
+      await editor(window).press('ControlOrMeta+a');
+      await editor(window).press('ControlOrMeta+c');
+      await expect
+        .poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+        .toBe('Noch nicht gespeichert');
+    });
+    await app.close();
   });
 });

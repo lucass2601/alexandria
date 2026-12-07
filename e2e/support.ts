@@ -89,3 +89,14 @@ export async function isFolder(path: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Runs a test step with an empty clipboard and gives the reader's clipboard back afterwards. */
+export async function withEmptyClipboard(app: ElectronApplication, step: () => Promise<void>) {
+  const before = await app.evaluate(({ clipboard }) => clipboard.readText());
+  await app.evaluate(({ clipboard }) => clipboard.writeText(''));
+  try {
+    await step();
+  } finally {
+    await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), before);
+  }
+}

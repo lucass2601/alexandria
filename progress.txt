@@ -312,3 +312,19 @@ Notes / for QA and PO:
 - Narrow window (< 1000px) hides the rail with „‹ Bibliothek“ and the note tree, as ticket + prototype say. Consequence: no way back to the library and no way to create/switch notes until the window is widened; hint still says „lege links eine an“. Possibly worth a follow-up ticket (e.g. keep a small back button / tree toggle).
 - Divider not keyboard-operable (not focusable); dragging only.
 - QA by hand: drag feel on Windows/macOS incl. trackpad, cursor during drag over the book text, HiDPI.
+
+## #23 Editor auf CodeMirror 6 umstellen (2026-12-07) — done
+Why picked: core of round 2 (PRD #22); live preview, links, images, save state all build on it.
+Built:
+- deps (exact): @codemirror/state 6.7.6, view 6.44.2, commands 6.11.2, lang-markdown 6.5.3. (npm cache in ~/.npm is read-only in the sandbox: `npm install --cache "$TMPDIR/npm-cache"`.)
+- workspace/NoteEditor.tsx: props content, readOnly, onChange, ref (NoteEditorHandle.focus). View created once per mount (deps [readOnly]); a different content prop (reload, file version) is dispatched as minimal prefix/suffix change, annotated contentFromOutside (no onChange) + addToHistory false (cursor stays). Workspace gives key={note.path}: other note = new view = fresh undo history.
+- Extensions: EditorState.lineSeparator '\n' (CM otherwise splits on \r\n and writes \n back: a CRLF file would be rewritten on first edit; now `\r` stays in the line text, new lines are `\n`), markdown({base: markdownLanguage (GFM), addKeymap: false}) (no list continuation), Enter/Shift-Enter = insertNewline (defaultKeymap's insertNewlineAndIndent copies indentation and strips trailing spaces), historyKeymap + defaultKeymap, lineWrapping, contentAttributes aria-label „Notiz“, spellcheck false, aria-readonly; readOnly facet for the removed note (still selectable + copyable). Paste: CM takes text/plain only.
+- Native menu undo/redo (role) also works: @codemirror/commands handles beforeinput historyUndo/historyRedo.
+- styles.css: .editor wraps .cm-editor; 15px/1.6 var(--ui) (Inter), no focus outline.
+- e2e: withEmptyClipboard moved to e2e/support.ts. workspace.spec: toHaveValue -> expectTextInEditor (joins .cm-line texts with \n). New: Inter + typed text char for char (lists, indent, trailing spaces, markdown chars); foreign file (* + lists, 3 blank lines, table, tab, ***, escapes, CRLF line) unchanged except typed top/bottom; undo + redo (Ctrl+Y / Cmd+Shift+Z) saved; undo never reaches into the previous note; HTML clipboard pasted as plain text; removed note: typing does nothing, Ctrl+A/C copies. Mutation-checked: Enter binding, readOnly, lineSeparator, key={note.path} each fail a test.
+- `npm run check` green: unit 173/173, e2e 48/48.
+Notes for next iterations:
+- Live preview (later ticket): decorations over the markdown syntax tree go into noteEditing() in NoteEditor.tsx. Status text „gespeichert“ unchanged (save state ticket changes it).
+- Editor tests read text via `.cm-line`; long notes would be virtualized by CM (only viewport lines in the DOM) — keep test notes short.
+- Mod-/ (toggleComment -> <!-- -->), Mod-[ / Mod-] (indent) from defaultKeymap are active: explicit commands, they change the text only when pressed.
+- QA by hand: typing feel, IME (dead keys, ^ ´ on German keyboard, macOS accent popup), spell check is off as before, Windows Ctrl+Y redo, macOS Cmd+Shift+Z, paste from Word/browser, CRLF note from Windows Notepad.

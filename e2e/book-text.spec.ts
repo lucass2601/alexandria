@@ -7,6 +7,7 @@ import {
   launchWithNewLibrary,
   removeTemporaryFolders,
   temporaryFolder,
+  withEmptyClipboard,
 } from './support';
 
 test.afterEach(removeTemporaryFolders);
@@ -69,17 +70,6 @@ function linksOpenedInBrowser(app: ElectronApplication): Promise<string[]> {
   return app.evaluate(
     () => (globalThis as unknown as { linksOpenedInBrowser: string[] }).linksOpenedInBrowser,
   );
-}
-
-/** Runs a test step with an empty clipboard and gives the reader's clipboard back afterwards. */
-async function withEmptyClipboard(app: ElectronApplication, step: () => Promise<void>) {
-  const before = await app.evaluate(({ clipboard }) => clipboard.readText());
-  await app.evaluate(({ clipboard }) => clipboard.writeText(''));
-  try {
-    await step();
-  } finally {
-    await app.evaluate(({ clipboard }, text) => clipboard.writeText(text), before);
-  }
 }
 
 /** The fonts of a document, as far as the test needs them (the e2e tests know no DOM types). */
