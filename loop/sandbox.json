@@ -5,7 +5,7 @@
     "autoAllowBashIfSandboxed": true,
     "allowUnsandboxedCommands": false,
     "enableWeakerNetworkIsolation": true,
-    "excludedCommands": ["git push", "npm run test:e2e", "npm run check"],
+    "excludedCommands": ["git push", "npm run test:e2e", "npm run test:e2e *", "npm run check"],
     "network": {
       "allowAllUnixSockets": true,
       "allowLocalBinding": true,
@@ -18,6 +18,7 @@
       "Bash(git push)",
       "Bash(git push origin main)",
       "Bash(npm run test:e2e)",
+      "Bash(npm run test:e2e *)",
       "Bash(npm run check)"
     ]
   }

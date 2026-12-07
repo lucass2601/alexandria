@@ -5,7 +5,9 @@
 # - enableWeakerNetworkIsolation (trustd): gh verifies TLS certificates through it.
 # - allowLocalBinding: Electron's --inspect=0 and Playwright.
 # - `npm run test:e2e` and `npm run check` outside the sandbox: Electron registers Mach services
-#   and starts its own sandbox, which no sandbox setting allows.
+#   and starts its own sandbox, which no sandbox setting allows. Only the bare command (or
+#   `npm run test:e2e -- <args>`) is excluded: with a pipe or redirection it runs inside the
+#   sandbox again, so loop/prompt.md tells the agent to call it bare.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

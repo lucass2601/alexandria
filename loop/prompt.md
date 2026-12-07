@@ -34,6 +34,8 @@ For UI work, `prototypes/leseansicht.prototype.html` is the design reference and
 
 Run every check listed under "Feedback-Schleifen" in `CLAUDE.md`. All must pass. Never commit with a failing check. Never skip, disable or weaken a check or a test to make it pass.
 
+Run `npm run check` and `npm run test:e2e` as bare commands: no pipe (`| tail`), no redirection (`2>&1`, `> file`), no `cd … &&` or `;` around them. Only `npm run test:e2e -- <spec file or Playwright options>` is allowed as a variant. Use no other way to start Playwright, either (`npx playwright test`). Why: on macOS, Electron cannot start inside the loop's sandbox. `loop/sandbox.json` runs exactly these commands outside it, and a command with a pipe or redirection no longer matches and stays inside: every UI test then fails at launch. If the UI tests fail at launch (`bootstrap_check_in … Permission denied`, `SIGTRAP`), first check how you called them.
+
 ## 5. Record and commit
 
 - Append to `progress.txt`: ticket number, what was done, key decisions and why, files changed, blockers and notes for the next iteration. Be concise; sacrifice grammar for concision.
