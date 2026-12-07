@@ -46,6 +46,11 @@ Der Teil der **Bibliothek**, in dem **Notizordner** und **Lesefortschritt** entf
 _Code_: `archive`
 _Avoid_: Papierkorb, Ablage
 
+**Archiv-Eintrag**:
+Ein Ordner im **Archiv** für genau ein entferntes **Buch**, benannt nach seinem Titel. Darin liegen der **Notizordner** (`notes/`) und die Buchdaten samt Archivierungsdatum (`book.json`).
+_Code_: `archiveEntry`
+_Avoid_: Backup, Sicherung
+
 ## Notizen
 
 **Notizordner**:

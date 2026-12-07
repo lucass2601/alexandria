@@ -301,7 +301,7 @@ describe('book list', () => {
 
   it('lists the most recently opened book first and never opened books last', async () => {
     const clock = testClock();
-    const library = await machine(clock);
+    const library = await machine({ clock });
     await library.createNewLibrary(await temporaryFolder());
     for (const [isbn, title] of [
       ['1', 'Anna Karenina'],
@@ -335,7 +335,7 @@ describe('book list', () => {
 
   it('shows the order from another machine', async () => {
     const clock = testClock();
-    const first = await machine(clock);
+    const first = await machine({ clock });
     const libraryPath = await temporaryFolder();
     await first.createNewLibrary(libraryPath);
     await first.addBook(await epubFile({ identifier: 'urn:isbn:1', title: 'Anna Karenina' }));

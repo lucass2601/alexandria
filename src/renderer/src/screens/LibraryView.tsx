@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { BookSummary, OpenedBook } from '../../../shared/api';
+import type { BookRemovalMode, BookSummary, OpenedBook } from '../../../shared/api';
+import { BookMenu } from './BookMenu';
+import { RemoveBookDialog } from './RemoveBookDialog';
 
 interface Props {
   libraryPath: string;
@@ -8,12 +10,17 @@ interface Props {
   onFailure: (error: unknown) => void;
 }
 
-/** The library view: the list of books, most recently opened first, and "add book". */
+/**
+ * The library view: the list of books, most recently opened first, "add book", and a menu at each
+ * book to remove it.
+ */
 export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
   // `undefined` while the list is still loading.
   const [books, setBooks] = useState<BookSummary[]>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string>();
+  // The book the reader asked to remove, while they decide what happens to its notes.
+  const [removing, setRemoving] = useState<BookSummary>();
 
   useEffect(() => {
     let current = true;
@@ -45,6 +52,20 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
         case 'canceled':
           break;
       }
+    } catch (error) {
+      onFailure(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeBook(book: BookSummary, mode: BookRemovalMode) {
+    setRemoving(undefined);
+    setBusy(true);
+    setNotice(undefined);
+    try {
+      await window.alexandria.removeBook(book.bookId, mode);
+      setBooks(await window.alexandria.listBooks());
     } catch (error) {
       onFailure(error);
     } finally {
@@ -93,7 +114,7 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
       {books !== undefined && books.length > 0 && (
         <ul className="book-list" aria-label="Bücher">
           {books.map((book) => (
-            <li key={book.bookId}>
+            <li key={book.bookId} className="book-row">
               <button
                 className="book"
                 disabled={busy || !book.availableOnThisMachine}
@@ -105,9 +126,25 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
                   {Math.round(book.readingProgressPercent)} %
                 </span>
               </button>
+              <BookMenu
+                title={book.title}
+                disabled={busy}
+                onRemove={() => {
+                  setRemoving(book);
+                }}
+              />
             </li>
           ))}
         </ul>
+      )}
+      {removing !== undefined && (
+        <RemoveBookDialog
+          title={removing.title}
+          onRemove={(mode) => void removeBook(removing, mode)}
+          onCancel={() => {
+            setRemoving(undefined);
+          }}
+        />
       )}
     </main>
   );

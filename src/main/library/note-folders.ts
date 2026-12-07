@@ -1,9 +1,9 @@
 // The note folders under `notes/`. Each holds a hidden identity file with its book ID, so
 // Alexandria finds the folder of a book even after the reader renamed or moved it within `notes/`.
-import { mkdir, readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { portableNameFrom } from './file-names';
-import { isFileNotFound, writeFileAtomically } from './files';
+import { folderNameForTitle } from './file-names';
+import { createFolderWithFreeName, isFileNotFound, writeFileAtomically } from './files';
 import { notesFolderOf } from './library-folder';
 
 const identityFileName = '.alexandria-book';
@@ -39,35 +39,10 @@ export async function createNoteFolder(
   bookId: string,
   title: string,
 ): Promise<string> {
-  const folder = await createFolderWithFreeName(notesFolderOf(libraryPath), folderNameFor(title));
+  const folder = await createFolderWithFreeName(
+    notesFolderOf(libraryPath),
+    folderNameForTitle(title),
+  );
   await writeFileAtomically(join(folder, identityFileName), `${bookId}\n`);
   return folder;
-}
-
-/** Creates `<name>`, or `<name> (2)`, `<name> (3)` … if the name is taken. */
-async function createFolderWithFreeName(parent: string, name: string): Promise<string> {
-  for (let number = 1; ; number++) {
-    const folder = join(parent, number === 1 ? name : `${name} (${String(number)})`);
-    try {
-      await mkdir(folder);
-      return folder;
-    } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'EEXIST')) throw error;
-    }
-  }
-}
-
-const maximumLength = 100;
-const characters = new Intl.Segmenter('de', { granularity: 'grapheme' });
-
-/**
- * A folder name that Windows and macOS both accept, because the library is synced between them:
- * long titles are cut, then forbidden characters are replaced (see {@link portableNameFrom}).
- */
-function folderNameFor(title: string): string {
-  const cut = Array.from(characters.segment(title), ({ segment }) => segment)
-    .slice(0, maximumLength)
-    .join('');
-  const name = portableNameFrom(cut);
-  return name === '' ? 'Buch' : name;
 }

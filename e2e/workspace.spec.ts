@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { writeEpub, type TestEpub } from '../test-support/epub';
 import {
   answerOpenDialogWith,
+  bookInLibrary,
   launchApp,
   launchWithNewLibrary,
   removeTemporaryFolders,
@@ -32,10 +33,7 @@ async function readBook(appDataPath: string, libraryPath: string) {
 }
 
 async function openBook(window: Page): Promise<void> {
-  await window
-    .getByRole('list', { name: 'Bücher' })
-    .getByRole('button', { name: 'Die Verwandlung' })
-    .click();
+  await bookInLibrary(window, 'Die Verwandlung').click();
 }
 
 function noteTree(window: Page) {

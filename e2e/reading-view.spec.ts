@@ -2,6 +2,7 @@ import { expect, test, type ElectronApplication, type Page } from '@playwright/t
 import { writeEpub, type TestChapter, type TestEpub } from '../test-support/epub';
 import {
   answerOpenDialogWith,
+  bookInLibrary,
   launchApp,
   launchWithNewLibrary,
   libraryHeading,
@@ -41,7 +42,7 @@ async function addBook(app: ElectronApplication, window: Page, book: TestEpub): 
 }
 
 async function openBook(window: Page, title: string): Promise<void> {
-  await window.getByRole('list', { name: 'Bücher' }).getByRole('button', { name: title }).click();
+  await bookInLibrary(window, title).click();
 }
 
 function tableOfContents(window: Page) {

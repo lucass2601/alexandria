@@ -15,7 +15,7 @@ const chapterFour = { cfi: 'epubcfi(/6/8!/4/2/1:3)', percent: 37.5 };
 /** A machine with a new library that holds the Zauberberg, and a look at the library from outside. */
 async function readingMachine(clock: TestClock = testClock()) {
   const appDataPath = await temporaryFolder();
-  const library = startOn(appDataPath, clock);
+  const library = startOn(appDataPath, { clock });
   const libraryPath = await temporaryFolder();
   await library.createNewLibrary(libraryPath);
   await library.addBook(await writeEpub(await temporaryFolder(), 'buch.epub', zauberberg));

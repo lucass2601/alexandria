@@ -1,9 +1,9 @@
 // The local copies of the books in the app data folder of this machine. Never synced.
 // One copy per book ID: "available on this machine" means this copy exists.
-import { mkdir, stat } from 'node:fs/promises';
+import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { storageNameOf } from './book-id';
-import { writeFileAtomically } from './files';
+import { isFileNotFound, writeFileAtomically } from './files';
 
 const localCopiesFolder = 'books';
 
@@ -27,4 +27,31 @@ export async function saveLocalCopy(
 ): Promise<void> {
   await mkdir(join(appDataPath, localCopiesFolder), { recursive: true });
   await writeFileAtomically(localCopyPath(appDataPath, bookId), content);
+}
+
+export async function deleteLocalCopy(appDataPath: string, bookId: string): Promise<void> {
+  await rm(localCopyPath(appDataPath, bookId), { force: true });
+}
+
+const localCopyName = /^([0-9a-f]{64})\.epub$/;
+
+/** Deletes the local copies of all books except those with the given storage names. */
+export async function deleteLocalCopiesExcept(
+  appDataPath: string,
+  keptStorageNames: Set<string>,
+): Promise<void> {
+  const folder = join(appDataPath, localCopiesFolder);
+  let names: string[];
+  try {
+    names = await readdir(folder);
+  } catch (error) {
+    if (isFileNotFound(error)) return;
+    throw error;
+  }
+  for (const name of names) {
+    const storageName = localCopyName.exec(name)?.[1];
+    if (storageName !== undefined && !keptStorageNames.has(storageName)) {
+      await rm(join(folder, name), { force: true });
+    }
+  }
 }

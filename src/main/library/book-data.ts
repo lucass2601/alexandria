@@ -1,7 +1,7 @@
 // The book data files in the library: one JSON file per book in `.alexandria/books/`.
 // A book is part of the library exactly when its file is there. One file per book means two
 // machines working on different books never touch the same file while syncing.
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { NotePath, ReadingProgress } from '../../shared/api';
 import { storageNameOf } from './book-id';
@@ -30,9 +30,23 @@ export interface StoredReadingProgress extends ReadingProgress {
 
 const extension = '.json';
 
-function bookDataPath(libraryPath: string, bookId: string): string {
+/** The book data file of a book. The book is part of the library exactly when it exists. */
+export function bookDataFileOf(libraryPath: string, bookId: string): string {
   return join(bookDataFolderOf(libraryPath), storageNameOf(bookId) + extension);
 }
+
+/**
+ * The storage names (see {@link storageNameOf}) of all books the library may still hold: those
+ * with any file in the book data folder that bears their name, even if it cannot be read, is
+ * still being synced or is only a placeholder of the sync client. Nothing that belongs to a book
+ * is deleted while the library may still hold it.
+ */
+export async function storageNamesOfBooksMaybeInLibrary(libraryPath: string): Promise<Set<string>> {
+  const names = await readdir(bookDataFolderOf(libraryPath));
+  return new Set(names.flatMap((name) => name.match(storageNamePattern) ?? []));
+}
+
+const storageNamePattern = /[0-9a-f]{64}/g;
 
 /** The data of every book in the library. Files that cannot be read are left out. */
 export async function readAllBookData(libraryPath: string): Promise<BookData[]> {
@@ -53,7 +67,7 @@ export async function readBookData(
   libraryPath: string,
   bookId: string,
 ): Promise<BookData | undefined> {
-  return readBookDataFile(bookDataPath(libraryPath, bookId));
+  return readBookDataFile(bookDataFileOf(libraryPath, bookId));
 }
 
 /**
@@ -61,9 +75,31 @@ export async function readBookData(
  * older version on another machine never drops what a newer one has written.
  */
 export async function writeBookData(libraryPath: string, book: BookData): Promise<void> {
-  const path = bookDataPath(libraryPath, book.bookId);
+  const path = bookDataFileOf(libraryPath, book.bookId);
   const stored = (await readJsonObject(path)) ?? {};
-  await writeFileAtomically(path, JSON.stringify({ ...stored, ...book }, null, 2) + '\n');
+  await writeJsonObject(path, { ...stored, ...book });
+}
+
+/**
+ * Moves the data of a book out of the library into the file `destination`, with the given fields
+ * added. All other fields are kept, also those this version of Alexandria does not know. The book
+ * is no longer part of the library afterwards.
+ */
+export async function moveBookDataOut(
+  libraryPath: string,
+  bookId: string,
+  destination: string,
+  addedFields: Record<string, unknown>,
+): Promise<void> {
+  const path = bookDataFileOf(libraryPath, bookId);
+  const stored = await readJsonObject(path);
+  if (stored === undefined) throw new Error(`The book data cannot be read: ${path}`);
+  await writeJsonObject(destination, { ...stored, ...addedFields });
+  await rm(path);
+}
+
+async function writeJsonObject(path: string, object: Record<string, unknown>): Promise<void> {
+  await writeFileAtomically(path, JSON.stringify(object, null, 2) + '\n');
 }
 
 async function readBookDataFile(path: string): Promise<BookData | undefined> {

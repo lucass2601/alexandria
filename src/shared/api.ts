@@ -47,6 +47,16 @@ export type BookAddition =
   /** This machine already has a copy of the book. Nothing was changed. */
   | { status: 'alreadyExists'; book: BookSummary };
 
+/**
+ * What happens to the note folder and the book data of a book the reader removes. The reader
+ * always chooses: Alexandria never deletes notes on its own.
+ */
+export type BookRemovalMode =
+  /** Both move into an entry of the archive, with the date of archiving. */
+  | 'archiveNotes'
+  /** Both move to the system trash. */
+  | 'deleteEverything';
+
 /** A book opened for reading. */
 export interface OpenedBook {
   status: 'opened';
@@ -140,6 +150,11 @@ export interface AlexandriaApi {
   /** Opens a book of the open library for reading and sets its "last opened". */
   openBook(bookId: string): Promise<BookToRead>;
   /**
+   * Removes a book from the library, on every machine, and deletes its local copy. Its note
+   * folder and book data go to the archive or the trash, as the reader chose.
+   */
+  removeBook(bookId: string, mode: BookRemovalMode): Promise<void>;
+  /**
    * Saves the reading progress of a book while the reader reads: at once if nothing was saved
    * for a few seconds, otherwise held back and saved a few seconds later.
    */
@@ -185,6 +200,7 @@ export const alexandriaApiMethods = [
   'chooseBookToAdd',
   'listBooks',
   'openBook',
+  'removeBook',
   'saveReadingProgress',
   'flushReadingProgress',
   'readNoteTree',

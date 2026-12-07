@@ -1,8 +1,8 @@
 // Helpers for the tests of the library module (Seam 1): real temporary folders, and machines
 // simulated as module instances with their own app data folder.
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach } from 'vitest';
 import { createLibrary, type Clock, type Library } from './library';
 
@@ -60,18 +60,47 @@ export function testClock(start = '2026-12-06T12:00:00Z'): TestClock {
   };
 }
 
+/** A system trash for a test: keeps what is moved into it in a temporary folder. */
+export interface TestTrash {
+  moveToTrash(path: string): Promise<void>;
+  /** Where each item now lies in the trash, by the path it had before. */
+  items: Map<string, string>;
+}
+
+export async function testTrash(): Promise<TestTrash> {
+  const folder = await temporaryFolder();
+  const items = new Map<string, string>();
+  return {
+    async moveToTrash(path) {
+      const inTrash = join(folder, `${String(items.size + 1)} ${basename(path)}`);
+      await rename(path, inTrash);
+      items.set(path, inTrash);
+    },
+    items,
+  };
+}
+
+export interface MachineOptions {
+  clock?: TestClock;
+  /** Without one, moving anything to the trash fails. */
+  trash?: TestTrash;
+}
+
 /** A machine: the library module started on the given app data folder. */
-export function startOn(appDataPath: string, clock: TestClock = testClock()): Library {
+export function startOn(appDataPath: string, { clock, trash }: MachineOptions = {}): Library {
   return createLibrary({
     appDataPath,
-    moveToTrash: () => Promise.reject(new Error('nothing is moved to the trash here')),
-    clock,
+    moveToTrash: (path) =>
+      trash
+        ? trash.moveToTrash(path)
+        : Promise.reject(new Error('nothing is moved to the trash here')),
+    clock: clock ?? testClock(),
   });
 }
 
 /** A fresh machine with its own, empty app data folder. */
-export async function machine(clock?: TestClock): Promise<Library> {
-  return startOn(await temporaryFolder(), clock);
+export async function machine(options?: MachineOptions): Promise<Library> {
+  return startOn(await temporaryFolder(), options);
 }
 
 export async function isFolder(path: string): Promise<boolean> {

@@ -33,6 +33,21 @@ export function portableNameFrom(text: string): string {
   return reservedName.test(name) ? `${name}_` : name;
 }
 
+const maximumTitleLength = 100;
+const characters = new Intl.Segmenter('de', { granularity: 'grapheme' });
+
+/**
+ * A folder name for a book, made from its title, that Windows and macOS both accept: long titles
+ * are cut, then forbidden characters are replaced (see {@link portableNameFrom}).
+ */
+export function folderNameForTitle(title: string): string {
+  const cut = Array.from(characters.segment(title), ({ segment }) => segment)
+    .slice(0, maximumTitleLength)
+    .join('');
+  const name = portableNameFrom(cut);
+  return name === '' ? 'Buch' : name;
+}
+
 /**
  * Whether two names stand for the same entry of a folder. Windows and macOS ignore letter case,
  * and macOS does not tell apart the ways Unicode can write an umlaut.

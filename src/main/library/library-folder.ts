@@ -13,6 +13,11 @@ export function notesFolderOf(libraryPath: string): string {
   return join(libraryPath, notesFolder);
 }
 
+/** The folder that holds one archive entry per book removed with its notes archived. */
+export function archiveFolderOf(libraryPath: string): string {
+  return join(libraryPath, archiveFolder);
+}
+
 /** The folder that holds one book data file per book. */
 export function bookDataFolderOf(libraryPath: string): string {
   return join(libraryPath, bookDataFolder);

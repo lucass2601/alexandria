@@ -67,6 +67,8 @@ export function createAppApi(
       };
     },
 
+    removeBook: (bookId, mode) => library.removeBook(bookId, mode),
+
     saveReadingProgress: (bookId, progress) => library.saveReadingProgress(bookId, progress),
     flushReadingProgress: () => library.flushReadingProgress(),
 

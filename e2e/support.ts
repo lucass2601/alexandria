@@ -57,6 +57,18 @@ export function libraryHeading(window: Page) {
   return window.getByRole('heading', { name: 'Bibliothek', exact: true });
 }
 
+/**
+ * The button in the library view that opens the book with this title. Its name starts with the
+ * title (author and progress follow), unlike the book's menu button „Mehr zu „<Titel>““.
+ */
+export function bookInLibrary(window: Page, title: string) {
+  const escapedTitle = title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const startsWithTitle = new RegExp(`^${escapedTitle}`);
+  return window
+    .getByRole('list', { name: 'Bücher' })
+    .getByRole('button', { name: startsWithTitle });
+}
+
 export async function isFolder(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isDirectory();

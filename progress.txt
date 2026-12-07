@@ -127,3 +127,59 @@ Notes for next iterations:
 - Not verified: Windows/macOS fs.watch behaviour (only Linux inotify here). QA on Windows: can the note folder (or `notes/`) still be renamed in Explorer while the book is open (watcher holds a dir handle)? macOS FSEvents after renaming the watched folder.
 - Note folder deleted outside while open: watcher check calls noteFolderOf, which silently creates a new empty one (same as tree reload; PRD-conform).
 - #18 layout: dialog is a modal <dialog>, independent of grid.
+
+## #20 Buch entfernen (2026-12-07) — implemented, NOT committed (checks cannot run in this sandbox)
+
+Built (working tree on main, uncommitted):
+- Library module removeBook(bookId, mode: 'archiveNotes' | 'deleteEverything') (BookRemovalMode in shared/api.ts, API + app-api wired). Flushes held-back reading progress first; runs inside bookDataUpdate queue (no updateBookData can resurrect the book); already removed -> only local copy deleted.
+- archive.ts: entry = archive/<title, free name " (2)">/book.json (book data incl. unknown fields + archivedAt from clock) + archive/<entry>/notes/ (note folder renamed in, keeps identity file). Order: book data out first, then note folder (crash -> notes still in notes/). ensureFolder(archive/) never recreates library.
+- deleteEverything: moveToTrash(book data file) then moveToTrash(note folder). Local copy rm'd in both modes.
+- Cleanup on openSavedLibrary + openExistingLibrary (not createNewLibrary: new library is empty, would wipe all copies): deletes appData/books/<hex64>.epub whose hex64 appears in no file name in .alexandria/books (book-data.ts storageNamesOfBooksMaybeInLibrary) -> unreadable/half-synced/placeholder files keep their copy. Errors only logged.
+- Refactors: createFolderWithFreeName/ensureFolder -> files.ts, folderNameForTitle -> file-names.ts (shared by note folders + archive entries; #16 changes note folder naming only). noteFolderOf now reads book data first, existingNoteFolderOf (no create) used by removeBook.
+- UI: BookMenu.tsx ("…" button aria-label „Mehr zu „<Titel>““, role=menu, item „Buch entfernen“, Escape/outside click close), RemoveBookDialog.tsx (modal, „„<Titel>“ entfernen?“, warns „auf allen deinen Rechnern“, [Abbrechen] [Alles löschen] [Notizen archivieren] primary + focused, Escape = cancel). LibraryView rows .book-row (flex), menu enabled also for books not on this machine.
+- Tests: remove-book.test.ts (15). test-support: startOn/machine take options {clock, trash}; testTrash() moves into temp folder, records items. Mutation-checked: no flush, no cleanup on open, cleanup via readAllBookData -> each fails one test. e2e/remove-book.spec.ts (3: archive via Enter default, cancel, menu Escape) — WRITTEN BUT NEVER RUN.
+- Glossary: Archiv-Eintrag.
+
+BLOCKER (environment, macOS Seatbelt sandbox, first run on macOS instead of WSL):
+- note-folder-watch.test.ts: 6 of 7 fail on unchanged main too: fs.watch throws EMFILE even non-recursive on a tiny temp dir (FSEvents blocked). Not caused by #20.
+- e2e: Electron fails to launch (bootstrap_check_in MachPortRendezvousServer Permission denied; --inspect=0 bind not permitted). All e2e fail, incl. first-start.
+- gh: TLS x509 OSStatus -26276 -> cannot comment/close issues (read via curl on public API works).
+- Green here: typecheck, lint, 89 other unit tests. Hook (check:commit) would fail on watcher tests -> not committed.
+Next: run `npm run check` outside the sandbox (or allow FSEvents/mach lookups/local binding), fix e2e/remove-book.spec.ts if needed, commit "Remove books from the library, archiving or trashing their notes", push, post closing comment on #20, close it.
+QA by hand: "Alles löschen" with real shell.trashItem (Windows/macOS trash, folder restorable), look of "…" menu + dialog.
+
+## #20 second attempt (2026-12-07) — still blocked, nothing committed
+- Same sandbox, same failures: note-folder-watch.test.ts 6/7 EMFILE (fs.watch), Electron e2e cannot launch (first-start fails too), gh TLS x509 -26276.
+- typecheck + lint green; 90 unit tests green (only the watcher tests fail, also on unchanged main).
+- Read e2e/remove-book.spec.ts against the code: archive/ is created at library creation, empty-list text matches, aria labels match BookMenu/RemoveBookDialog. Still unrun.
+- Did not start another ticket: would pile uncommitted work on top of #20.
+- Needs a human: run `npm run check` outside the sandbox (or let the sandbox allow FSEvents, Mach lookups and local binding), then commit #20, push, comment + close #20.
+
+## #20 third attempt (2026-12-07) — still blocked, nothing committed
+- Unchanged: watcher tests EMFILE (6/7), Electron e2e cannot launch (first-start fails too), gh TLS x509 -26276.
+- typecheck, lint, 89 other unit tests green on the #20 working tree.
+- Loop cannot make progress in this sandbox: every further iteration ends here. Needs a human (see "Next" under first #20 entry).
+
+## #20 fourth attempt (2026-12-07) — still blocked, nothing committed
+- Re-probed only: watcher tests 6/7 EMFILE, Electron launch fails (sandbox_extension / MachPortRendezvous / inspector bind), gh TLS x509 -26276. No code changed.
+
+## #20 fifth attempt (2026-12-07) — still blocked, nothing committed
+- Re-probed: watcher tests 6/7 fail (fs.watch EMFILE), Electron e2e cannot launch (first-start fails too), gh TLS x509 -26276. No code changed.
+- Loop should be paused until a human runs `npm run check` outside the sandbox and commits #20 (see first #20 entry).
+
+## #20 sixth attempt (2026-12-07) — still blocked, nothing committed
+- fs.watch() no longer throws synchronously, but emits EMFILE as async 'error' event -> watcher tests 6/7 time out (same cause). Electron launch still fails (sandbox_extension, MachPortRendezvous, inspector bind). gh TLS x509 -26276.
+- Sandbox needs: FSEvents, Mach bootstrap lookups/check-in, local port binding, macOS trust store for gh. Or a human runs `npm run check` outside it.
+
+## #20 seventh attempt (2026-12-07) — still blocked, nothing committed
+- Re-probed: typecheck + lint + 89 unit tests green; note-folder-watch.test.ts 6/7 fail (fs.watch EMFILE); Electron e2e cannot launch (sandbox_extension, MachPortRendezvous bootstrap_check_in, inspector bind); gh TLS x509 -26276. No code changed.
+
+## #20 eighth attempt (2026-12-07) — still blocked, nothing committed
+- Re-probed: fs.watch emits EMFILE (watcher tests fail), Electron e2e cannot launch (first-start 2/2 fail), gh TLS x509 -26276. No code changed.
+
+## Sandbox on macOS fixed + #20 checks green (2026-12-07)
+- loop/sandbox.json: Mach lookup com.apple.FSEvents (fs.watch, else EMFILE), enableWeakerNetworkIsolation (gh TLS via trustd), allowLocalBinding (--inspect=0, Playwright), `npm run test:e2e` + `npm run check` in excludedCommands (Electron needs bootstrap_check_in = Mach register + its own sandbox; no sandbox setting allows that). Why: comment in loop/afk.sh. Verified with `claude --settings loop/sandbox.json -p`: unit 96/96, e2e 23/23, gh works.
+- e2e: the book menu button „Mehr zu „<Titel>““ made `getByRole('button', { name: title })` ambiguous (16 e2e failed). New helper e2e/support.ts bookInLibrary(window, title): name starts with the title.
+- note-folder-watch.test.ts was flaky on macOS under parallel load (also on unchanged main, 3/6–7/8 runs): FSEvents starts in the background, changes right after a watch starts are never reported. Tests now wait until the watch reports a probe change (untilWatchReports). 0/10 failures after.
+- App impact (not fixed, QA/later): on macOS a change outside in the first moments after opening a book can go unreported until the next change.
+- #20 committed, pushed, closed.

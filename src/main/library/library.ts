@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type {
   BookAddition,
+  BookRemovalMode,
   BookSummary,
   ExistingLibraryOpening,
   NewLibraryCreation,
@@ -15,12 +16,26 @@ import type {
   ReadingProgress,
   SavedLibraryOpening,
 } from '../../shared/api';
-import { readAllBookData, readBookData, writeBookData, type BookData } from './book-data';
+import { archiveBook } from './archive';
+import {
+  bookDataFileOf,
+  readAllBookData,
+  readBookData,
+  storageNamesOfBooksMaybeInLibrary,
+  writeBookData,
+  type BookData,
+} from './book-data';
 import { fingerprintOf, newBookId } from './book-id';
 import { readEpubMetadata } from './epub';
 import { watchFolder } from './folder-watch';
 import { createLibraryFolders, isLibraryFolder } from './library-folder';
-import { hasLocalCopy, localCopyPath, saveLocalCopy } from './local-copies';
+import {
+  deleteLocalCopiesExcept,
+  deleteLocalCopy,
+  hasLocalCopy,
+  localCopyPath,
+  saveLocalCopy,
+} from './local-copies';
 import { readMachineSettings, updateMachineSettings } from './machine-settings';
 import { createNoteFolder, findNoteFolder, isNoteFolderOf } from './note-folders';
 import * as notes from './notes';
@@ -64,9 +79,15 @@ export type BookOpening =
  * Book operations work on the library opened last and fail while none is open.
  */
 export interface Library {
-  /** Opens the library this machine remembers. Never creates anything. */
+  /**
+   * Opens the library this machine remembers. Never creates anything. Silently deletes the local
+   * copies of books removed from the library on another machine.
+   */
   openSavedLibrary(): Promise<SavedLibraryOpening>;
-  /** Opens a folder as an existing library and remembers it. Never creates anything. */
+  /**
+   * Opens a folder as an existing library and remembers it. Never creates anything. Silently
+   * deletes the local copies of books that are not in this library.
+   */
   openExistingLibrary(libraryPath: string): Promise<ExistingLibraryOpening>;
   /** Creates the library folders in the given folder, opens it and remembers it. */
   createNewLibrary(libraryPath: string): Promise<NewLibraryCreation>;
@@ -81,6 +102,13 @@ export interface Library {
   listBooks(): Promise<BookSummary[]>;
   /** Opens a book for reading: gives its local copy and reading progress, sets "last opened". */
   openBook(bookId: string): Promise<BookOpening>;
+  /**
+   * Removes a book from the library, so it is gone on every machine, and deletes its local copy.
+   * Its note folder and book data, with the latest reading progress, move into a new archive
+   * entry or to the system trash; nothing is deleted for good. Other machines delete their local
+   * copy when they next open the library.
+   */
+  removeBook(bookId: string, mode: BookRemovalMode): Promise<void>;
 
   /**
    * Saves the reading progress of a book while the reader reads: at once if nothing was saved
@@ -126,7 +154,7 @@ export interface Library {
 }
 
 export function createLibrary(dependencies: LibraryDependencies): Library {
-  const { appDataPath, clock } = dependencies;
+  const { appDataPath, moveToTrash, clock } = dependencies;
   let openedLibraryPath: string | undefined;
   // One change of a book data file after the other, so that no change gets lost.
   const bookDataUpdate = oneAfterTheOther();
@@ -150,6 +178,19 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     openedLibraryPath = libraryPath;
     noteFolders.clear();
     openNotes.clear();
+  }
+
+  /**
+   * Deletes the local copies of books no longer in the library, e.g. removed on another machine.
+   * Only tidying up: if it fails, the library opens all the same.
+   */
+  async function deleteLocalCopiesOfRemovedBooks(libraryPath: string): Promise<void> {
+    try {
+      const books = await storageNamesOfBooksMaybeInLibrary(libraryPath);
+      await deleteLocalCopiesExcept(appDataPath, books);
+    } catch (error) {
+      console.error('Deleting the local copies of removed books failed:', error);
+    }
   }
 
   async function openLibraryPath(): Promise<string> {
@@ -185,16 +226,24 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
    */
   async function noteFolderOf(bookId: string): Promise<string> {
     const libraryPath = await openLibraryPath();
-    // Searching all of `notes/` on every save would be slow, and the folder rarely moves.
-    const known = noteFolders.get(bookId);
-    if (known !== undefined && (await isNoteFolderOf(known, bookId))) return known;
     const book = await readBookData(libraryPath, bookId);
     if (book === undefined) throw new Error(`The book is not in the library: ${bookId}`);
     const folder =
-      (await findNoteFolder(libraryPath, bookId)) ??
+      (await existingNoteFolderOf(libraryPath, bookId)) ??
       (await createNoteFolder(libraryPath, bookId, book.title));
     noteFolders.set(bookId, folder);
     return folder;
+  }
+
+  /** The note folder of a book, wherever the reader moved it; `undefined` if they deleted it. */
+  async function existingNoteFolderOf(
+    libraryPath: string,
+    bookId: string,
+  ): Promise<string | undefined> {
+    // Searching all of `notes/` on every save would be slow, and the folder rarely moves.
+    const known = noteFolders.get(bookId);
+    if (known !== undefined && (await isNoteFolderOf(known, bookId))) return known;
+    return findNoteFolder(libraryPath, bookId);
   }
 
   /** How the open note of a book changed outside Alexandria, if it did. */
@@ -232,12 +281,14 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       if (libraryPath === undefined) return { status: 'none' };
       if (!(await isLibraryFolder(libraryPath))) return { status: 'unreachable', libraryPath };
       await open(libraryPath, false);
+      await deleteLocalCopiesOfRemovedBooks(libraryPath);
       return { status: 'opened', libraryPath };
     },
 
     async openExistingLibrary(libraryPath) {
       if (!(await isLibraryFolder(libraryPath))) return { status: 'notALibrary', libraryPath };
       await open(libraryPath, true);
+      await deleteLocalCopiesOfRemovedBooks(libraryPath);
       return { status: 'opened', libraryPath };
     },
 
@@ -312,6 +363,32 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
         },
         lastOpenNote,
       };
+    },
+
+    async removeBook(bookId, mode) {
+      const libraryPath = await openLibraryPath();
+      // The archive keeps the place the reader reached last, even if it was still held back.
+      await progressSaving.flush();
+      // Inside the queue of book data changes, so that none of them brings the book back.
+      await bookDataUpdate(async () => {
+        const book = await readBookData(libraryPath, bookId);
+        // Removed already, e.g. on another machine.
+        if (book === undefined) return;
+        const noteFolder = await existingNoteFolderOf(libraryPath, bookId);
+        switch (mode) {
+          case 'archiveNotes':
+            await archiveBook(libraryPath, book, noteFolder, clock.now());
+            break;
+          case 'deleteEverything':
+            // The book data first: then the book is out of the library, whatever happens next.
+            await moveToTrash(bookDataFileOf(libraryPath, bookId));
+            if (noteFolder !== undefined) await moveToTrash(noteFolder);
+            break;
+        }
+      });
+      noteFolders.delete(bookId);
+      openNotes.delete(bookId);
+      await deleteLocalCopy(appDataPath, bookId);
     },
 
     saveReadingProgress: (bookId, progress) => progressSaving.save(bookId, progress),
