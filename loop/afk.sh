@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 # Unattended run: up to <iterations> fresh, non-interactive iterations, one ticket each.
-# Runs inside Claude Code's built-in sandbox (settings in loop/sandbox.json).
+# Runs inside Claude Code's built-in sandbox (settings in loop/sandbox.json). On macOS it needs:
+# - Mach lookup com.apple.FSEvents: fs.watch (the note folder watcher and its tests).
+# - enableWeakerNetworkIsolation (trustd): gh verifies TLS certificates through it.
+# - allowLocalBinding: Electron's --inspect=0 and Playwright.
+# - `npm run test:e2e` and `npm run check` outside the sandbox: Electron registers Mach services
+#   and starts its own sandbox, which no sandbox setting allows.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

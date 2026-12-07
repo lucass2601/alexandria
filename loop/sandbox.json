@@ -4,13 +4,21 @@
     "failIfUnavailable": true,
     "autoAllowBashIfSandboxed": true,
     "allowUnsandboxedCommands": false,
-    "excludedCommands": ["git push"],
+    "enableWeakerNetworkIsolation": true,
+    "excludedCommands": ["git push", "npm run test:e2e", "npm run check"],
     "network": {
       "allowAllUnixSockets": true,
+      "allowLocalBinding": true,
+      "allowMachLookup": ["com.apple.FSEvents"],
       "allowedDomains": ["github.com", "api.github.com", "uploads.github.com", "registry.npmjs.org"]
     }
   },
   "permissions": {
-    "allow": ["Bash(git push)", "Bash(git push origin main)"]
+    "allow": [
+      "Bash(git push)",
+      "Bash(git push origin main)",
+      "Bash(npm run test:e2e)",
+      "Bash(npm run check)"
+    ]
   }
 }

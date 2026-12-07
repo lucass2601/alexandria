@@ -33,7 +33,28 @@ async function watchedBookWithOpenNote() {
       changes.push(change);
     }),
   );
+  await untilWatchReports(noteFolder, changes);
   return { library, noteFolder, changes, version: opening.version };
+}
+
+/**
+ * Waits until the watch reports changes, then forgets what it reported. On macOS, a watch starts
+ * FSEvents in the background, and changes made before that are never reported, especially under
+ * load: the tests check the library, not how fast FSEvents starts.
+ */
+async function untilWatchReports(noteFolder: string, changes: NoteFolderChange[]): Promise<void> {
+  const probe = join(noteFolder, '.probe');
+  await vi.waitFor(
+    async () => {
+      await writeFile(probe, String(Date.now()));
+      expect(changes).toContainEqual(noteTreeChanged);
+    },
+    { timeout: 5000, interval: 200 },
+  );
+  await rm(probe);
+  changes.splice(0);
+  await reported(changes, noteTreeChanged);
+  changes.splice(0);
 }
 
 /** Waits until a change was reported: a {@link NoteFolderChange}, or an asymmetric matcher. */
