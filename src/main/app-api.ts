@@ -71,6 +71,8 @@ export function createAppApi(
       return library.addBook(file);
     },
 
+    replaceBook: (filePath) => library.replaceBook(filePath),
+
     listBooks: () => library.listBooks(),
 
     async openBook(bookId) {

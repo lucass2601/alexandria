@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
-import type { BookRemovalMode, BookSummary, OpenedBook } from '../../../shared/api';
+import type {
+  BookAddition,
+  BookRemovalMode,
+  BookSummary,
+  DialogCanceled,
+  OpenedBook,
+} from '../../../shared/api';
 import { BookMenu } from './BookMenu';
 import { RemoveBookDialog } from './RemoveBookDialog';
+import { ReplaceBookDialog } from './ReplaceBookDialog';
 
 interface Props {
   libraryPath: string;
@@ -11,8 +18,8 @@ interface Props {
 }
 
 /**
- * The library view: the list of books, most recently opened first, "add book", and a menu at each
- * book to remove it.
+ * The library view: the list of books, most recently opened first, "add book" with its messages
+ * and the question whether a file replaces a book's file, and a menu at each book to remove it.
  */
 export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
   // `undefined` while the list is still loading.
@@ -21,6 +28,9 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
   const [notice, setNotice] = useState<string>();
   // The book the reader asked to remove, while they decide what happens to its notes.
   const [removing, setRemoving] = useState<BookSummary>();
+  // A file of a book in the library, other than this machine's copy, while the reader decides
+  // whether it replaces that copy.
+  const [replacing, setReplacing] = useState<{ book: BookSummary; filePath: string }>();
 
   useEffect(() => {
     let current = true;
@@ -37,17 +47,31 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
     };
   }, [onFailure]);
 
-  async function addBook() {
+  /** Adds a book file, or replaces a book's file with it, and tells the reader what happened. */
+  async function addBookFile(addition: () => Promise<BookAddition | DialogCanceled>) {
     setBusy(true);
     setNotice(undefined);
     try {
-      const result = await window.alexandria.chooseBookToAdd();
+      const result = await addition();
       switch (result.status) {
         case 'added':
           setBooks(await window.alexandria.listBooks());
           break;
+        case 'replaced':
+          setBooks(await window.alexandria.listBooks());
+          setNotice(`Die Datei von „${result.book.title}“ wurde ersetzt`);
+          break;
         case 'alreadyExists':
           setNotice('Dieses Buch existiert bereits');
+          break;
+        case 'sameBookIdOtherFile':
+          setReplacing({ book: result.book, filePath: result.filePath });
+          break;
+        case 'unsupportedFormat':
+          setNotice('Format nicht unterstützt – Alexandria liest nur EPUB');
+          break;
+        case 'copyProtected':
+          setNotice('Dieses Buch ist kopiergeschützt (DRM) und kann nicht geöffnet werden');
           break;
         case 'canceled':
           break;
@@ -101,7 +125,11 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
             {libraryPath}
           </p>
         </div>
-        <button className="btn primary" disabled={busy} onClick={() => void addBook()}>
+        <button
+          className="btn primary"
+          disabled={busy}
+          onClick={() => void addBookFile(() => window.alexandria.chooseBookToAdd())}
+        >
           Buch hinzufügen
         </button>
       </header>
@@ -143,6 +171,18 @@ export function LibraryView({ libraryPath, onBookOpened, onFailure }: Props) {
           onRemove={(mode) => void removeBook(removing, mode)}
           onCancel={() => {
             setRemoving(undefined);
+          }}
+        />
+      )}
+      {replacing !== undefined && (
+        <ReplaceBookDialog
+          title={replacing.book.title}
+          onReplace={() => {
+            setReplacing(undefined);
+            void addBookFile(() => window.alexandria.replaceBook(replacing.filePath));
+          }}
+          onCancel={() => {
+            setReplacing(undefined);
           }}
         />
       )}

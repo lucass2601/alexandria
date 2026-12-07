@@ -1,8 +1,8 @@
 // The local copies of the books in the app data folder of this machine. Never synced.
 // One copy per book ID: "available on this machine" means this copy exists.
-import { mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { storageNameOf } from './book-id';
+import { fingerprintOf, storageNameOf } from './book-id';
 import { isFileNotFound, writeFileAtomically } from './files';
 
 const localCopiesFolder = 'books';
@@ -16,6 +16,19 @@ export async function hasLocalCopy(appDataPath: string, bookId: string): Promise
     return (await stat(localCopyPath(appDataPath, bookId))).isFile();
   } catch {
     return false;
+  }
+}
+
+/** The fingerprint of a book's local copy, or `undefined` if this machine has none. */
+export async function fingerprintOfLocalCopy(
+  appDataPath: string,
+  bookId: string,
+): Promise<string | undefined> {
+  try {
+    return fingerprintOf(await readFile(localCopyPath(appDataPath, bookId)));
+  } catch (error) {
+    if (isFileNotFound(error)) return undefined;
+    throw error;
   }
 }
 

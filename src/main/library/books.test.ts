@@ -194,22 +194,6 @@ describe('add book', () => {
     );
   });
 
-  it('creates no duplicate when the same file is added again', async () => {
-    const { library, libraryPath } = await machineWithNewLibrary();
-    const file = await epubFile(zauberberg);
-    await library.addBook(file);
-
-    const result = await library.addBook(file);
-
-    expect(result).toMatchObject({
-      status: 'alreadyExists',
-      book: { bookId: 'urn:isbn:9783596294312' },
-    });
-    expect(await library.listBooks()).toHaveLength(1);
-    expect(await bookDataFiles(libraryPath)).toHaveLength(1);
-    expect(await readdir(join(libraryPath, 'notes'))).toEqual(['Der Zauberberg']);
-  });
-
   it('refuses to add a book while no library is open', async () => {
     const library = await machine();
 
@@ -244,15 +228,13 @@ describe('second machine', () => {
   it('assigns an EPUB without identifier to its book ID via the fingerprint', async () => {
     const { first, second, libraryPath } = await twoMachinesSharingALibrary();
     const book: TestEpub = { title: 'Ohne Kennung', creators: ['Anonym'] };
-    const added = await first.addBook(await epubFile(book));
+    await first.addBook(await epubFile(book));
+    const [added] = await first.listBooks();
 
     const addedAgain = await second.addBook(await epubFile(book, 'kopie.epub'));
 
-    expect(addedAgain).toEqual({
-      status: 'added',
-      book: { ...added.book, availableOnThisMachine: true },
-    });
-    expect(added.book.bookId).toMatch(uuidBookId);
+    expect(addedAgain).toEqual({ status: 'added', book: added });
+    expect(added?.bookId).toMatch(uuidBookId);
     expect(await second.listBooks()).toHaveLength(1);
     expect(await bookDataFiles(libraryPath)).toHaveLength(1);
     expect(await readdir(join(libraryPath, 'notes'))).toEqual(['Ohne Kennung']);

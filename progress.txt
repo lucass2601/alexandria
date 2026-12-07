@@ -247,3 +247,21 @@ Notes for next iterations:
 - Restore from archive (later ticket) must name the note folder with folderNamesForBook too. Careful: rename() onto an existing EMPTY folder replaces it on POSIX; pick the name with the taken-check first or create the folder and move the contents.
 - Control chars only come in via the title (XML allows U+007F, U+0080–9F; xmldom turns U+0085 into a line break) or the file-name fallback.
 - Not verified / QA: Windows file system rules for real (only macOS APFS here). Sync lag on a 2nd machine (book data synced before notes/) -> opening creates an empty folder next to the not-yet-synced one (pre-existing behaviour, now on open instead of tree read).
+
+## #14 Buch hinzufügen: Sonderfälle (2026-12-07) — done
+Why picked: addBook's result model is the core abstraction #21 (restore on add) and #15 (supply missing file) build on.
+Built:
+- shared/api.ts BookAddition: added | replaced | alreadyExists | sameBookIdOtherFile{book, filePath} | unsupportedFormat | copyProtected. API replaceBook(filePath) (renderer passes back the path chooseBookToAdd reported).
+- epub.ts readEpub(content) -> readable{metadata} | unsupportedFormat | copyProtected (NotAnEpubError now internal). DRM: META-INF/rights.xml, or encryption.xml with any EncryptedData whose Algorithm is not IDPF (http://www.idpf.org/2008/embedding) / Adobe (http://ns.adobe.com/pdf/enc#RC) font obfuscation; unreadable encryption.xml counts as protected. DRM checked after mimetype+container, before package.
+- library.ts addBookFile(filePath, 'ask' | 'replace') behind addBook/replaceBook. Known book: local copy fingerprint == file -> alreadyExists; other local copy + ask -> sameBookIdOtherFile (nothing written); no local copy -> added (2nd machine, as before); replace -> new local copy, fingerprint added via updateBookData queue, note folder via noteFolderOf (found or recreated). local-copies.ts fingerprintOfLocalCopy.
+- UI: LibraryView addBookFile(addition) handles all results; notices „Format nicht unterstützt – Alexandria liest nur EPUB“, „Dieses Buch ist kopiergeschützt (DRM) und kann nicht geöffnet werden“, „Die Datei von „<Titel>“ wurde ersetzt“. ReplaceBookDialog („„<Titel>“ ersetzen?“, [Abbrechen] [Ersetzen] primary+focused, Escape = cancel).
+- New ModalDialog.tsx (showModal, title, optional onCancel for Escape, initialFocus); RemoveBookDialog + ConflictDialog now use it.
+- test-support/epub.ts TestEpub.zipEntries (add/replace/null = leave out ZIP entries).
+- Tests: add-book.test.ts (19: no ZIP, 5 broken structures, rights.xml, encryption aes, fonts+aes, unreadable encryption.xml, IDPF + Adobe fonts accepted, same file again (also renamed, no identifier), ask + nothing changed, replace keeps notes/progress/lastOpenNote, fingerprints, first file again asks, other machine's newer file asks). Every refusal compares library + appData + file's folder before/after. Moved duplicate test out of books.test.ts. e2e library-view.spec.ts +3 (not EPUB, DRM, replace dialog: Escape, Enter, then alreadyExists). Mutation-checked: dropping Adobe obfuscation fails a test.
+- `npm run check` green: unit 128/128, e2e 33/33.
+Decision:
+- "Existiert bereits" compares with THIS machine's local copy, not with any known fingerprint (ticket says "bekannter Fingerabdruck"). Why: after machine B replaced the file, machine A (still old copy) adding the new file must be asked, not told "exists". Same file as local copy is always a known fingerprint, so the AC holds.
+Notes for next iterations:
+- #21: add 'restoredFromArchive' to BookAddition; addBookFile's `known === undefined` branch is where the archive lookup goes (bookId / fingerprint in archive/*/book.json).
+- #15: "supply missing file" can reuse addBookFile; known-book-without-local-copy branch already copies + adds fingerprint. Needs its own result for "file belongs to another book".
+- QA by hand: real DRM EPUBs (Adobe ADEPT, Apple FairPlay, Readium LCP) and real EPUBs with obfuscated fonts; look of the replace dialog.

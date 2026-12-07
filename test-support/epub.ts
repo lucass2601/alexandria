@@ -17,6 +17,12 @@ export interface TestEpub {
   chapters?: TestChapter[];
   /** Further files of the book, such as images and style sheets, listed in the manifest. */
   resources?: TestResource[];
+  /**
+   * Entries of the ZIP file by their path from its root (e.g. `META-INF/rights.xml`), added or
+   * replacing what the book would have there; `null` leaves an entry out. For broken and
+   * copy-protected books.
+   */
+  zipEntries?: Record<string, string | Uint8Array | null>;
 }
 
 /** A file of the book that is not a chapter. */
@@ -44,25 +50,29 @@ export function buildEpub(book: TestEpub): Uint8Array {
   const chapters = book.chapters ?? [
     { title: 'Kapitel 1', paragraphs: [book.text ?? 'Es war einmal.'] },
   ];
-  return zipSync({
-    // The mimetype comes first and uncompressed, as the EPUB container format requires.
-    mimetype: [strToU8('application/epub+zip'), { level: 0 }],
-    'META-INF/container.xml': strToU8(containerXml),
-    'OEBPS/content.opf': strToU8(packageXml(book, chapters)),
-    'OEBPS/nav.xhtml': strToU8(navXhtml(chapters)),
+  const entries: Record<string, string | Uint8Array | null> = {
+    mimetype: 'application/epub+zip',
+    'META-INF/container.xml': containerXml,
+    'OEBPS/content.opf': packageXml(book, chapters),
+    'OEBPS/nav.xhtml': navXhtml(chapters),
     ...Object.fromEntries(
-      chapters.map((chapter, index) => [
-        `OEBPS/${chapterFileName(index)}`,
-        strToU8(chapterXhtml(chapter)),
-      ]),
+      chapters.map((chapter, index) => [`OEBPS/${chapterFileName(index)}`, chapterXhtml(chapter)]),
     ),
     ...Object.fromEntries(
-      (book.resources ?? []).map(({ href, content }) => [
-        `OEBPS/${href}`,
-        typeof content === 'string' ? strToU8(content) : content,
-      ]),
+      (book.resources ?? []).map(({ href, content }) => [`OEBPS/${href}`, content]),
     ),
-  });
+    ...book.zipEntries,
+  };
+  return zipSync(
+    Object.fromEntries(
+      Object.entries(entries).flatMap(([path, content]) => {
+        if (content === null) return [];
+        const bytes = typeof content === 'string' ? strToU8(content) : content;
+        // The mimetype comes first and uncompressed, as the EPUB container format requires.
+        return [[path, path === 'mimetype' ? [bytes, { level: 0 }] : bytes]];
+      }),
+    ),
+  );
 }
 
 /** Writes an EPUB file into the folder and returns its path. */

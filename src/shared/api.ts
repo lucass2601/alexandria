@@ -41,11 +41,25 @@ export interface ReadingProgress {
   percent: number;
 }
 
-/** Result of adding a book file to the library. */
+/**
+ * Result of adding a book file to the library, or of replacing a book's file with it. Except for
+ * `added` and `replaced`, nothing was changed; the chosen file is never changed.
+ */
 export type BookAddition =
   | { status: 'added'; book: BookSummary }
-  /** This machine already has a copy of the book. Nothing was changed. */
-  | { status: 'alreadyExists'; book: BookSummary };
+  /** The file replaced the local copy of a book with the same book ID, after the reader agreed. */
+  | { status: 'replaced'; book: BookSummary }
+  /** The local copy of the book on this machine is this very file. */
+  | { status: 'alreadyExists'; book: BookSummary }
+  /**
+   * The file has the book ID of a book in the library, but this machine's copy of it is another
+   * file (e.g. a corrected edition). Replacing it needs the reader's consent.
+   */
+  | { status: 'sameBookIdOtherFile'; book: BookSummary; filePath: string }
+  /** No EPUB: no ZIP file, or no `mimetype`, `container.xml` or readable package. */
+  | { status: 'unsupportedFormat' }
+  /** The EPUB is copy-protected (DRM); Alexandria cannot show it. */
+  | { status: 'copyProtected' };
 
 /**
  * What happens to the note folder and the book data of a book the reader removes. The reader
@@ -145,6 +159,13 @@ export interface AlexandriaApi {
   chooseNewLibrary(): Promise<NewLibraryCreation | DialogCanceled>;
   /** Lets the reader choose an EPUB file and adds it to the open library. */
   chooseBookToAdd(): Promise<BookAddition | DialogCanceled>;
+  /**
+   * Replaces the local copy of a book with another file of the same book ID, after the reader
+   * agreed (see `sameBookIdOtherFile`). Keeps note folder and reading progress.
+   *
+   * @param filePath The file {@link chooseBookToAdd} reported.
+   */
+  replaceBook(filePath: string): Promise<BookAddition>;
   /** The books of the open library, most recently opened first, never opened ones last. */
   listBooks(): Promise<BookSummary[]>;
   /** Opens a book of the open library for reading and sets its "last opened". */
@@ -206,6 +227,7 @@ export const alexandriaApiMethods = [
   'chooseExistingLibrary',
   'chooseNewLibrary',
   'chooseBookToAdd',
+  'replaceBook',
   'listBooks',
   'openBook',
   'removeBook',

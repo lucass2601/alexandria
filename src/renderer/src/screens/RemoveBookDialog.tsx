@@ -1,5 +1,6 @@
-import { useEffect, useId, useRef } from 'react';
+import { useRef } from 'react';
 import type { BookRemovalMode } from '../../../shared/api';
+import { ModalDialog } from '../ModalDialog';
 
 interface Props {
   /** The title of the book to remove. */
@@ -13,31 +14,10 @@ interface Props {
  * to its notes. Archiving is preselected, so that a hasty Enter never deletes notes.
  */
 export function RemoveBookDialog({ title, onRemove, onCancel }: Props) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const archiveRef = useRef<HTMLButtonElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    dialog?.showModal();
-    archiveRef.current?.focus();
-    return () => {
-      dialog?.close();
-    };
-  }, []);
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="dialog"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        // Escape cancels; the dialog closes when the parent stops showing it.
-        event.preventDefault();
-        onCancel();
-      }}
-    >
-      <h2 id={titleId}>„{title}“ entfernen?</h2>
+    <ModalDialog title={`„${title}“ entfernen?`} onCancel={onCancel} initialFocus={archiveRef}>
       <p>
         Das Buch verschwindet auf allen deinen Rechnern aus der Bibliothek. Was soll mit deinen
         Notizen und dem Lesefortschritt geschehen?
@@ -68,6 +48,6 @@ export function RemoveBookDialog({ title, onRemove, onCancel }: Props) {
           Notizen archivieren
         </button>
       </div>
-    </dialog>
+    </ModalDialog>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef } from 'react';
+import { ModalDialog } from '../ModalDialog';
 
 interface Props {
   /** The name of the note, as the note tree shows it. */
@@ -9,32 +9,12 @@ interface Props {
 
 /**
  * Asks the reader which version of the open note counts, after it was changed outside Alexandria
- * while they had unsaved input. Modal: until they decide, nothing else can happen in the window,
- * so neither version gets lost on the way.
+ * while they had unsaved input. Modal, and Escape does not close it: until they decide, nothing
+ * else can happen in the window, so neither version gets lost on the way.
  */
 export function ConflictDialog({ noteName, onLoadFileVersion, onKeepOwnVersion }: Props) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-  const titleId = useId();
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    dialog?.showModal();
-    return () => {
-      dialog?.close();
-    };
-  }, []);
-
   return (
-    <dialog
-      ref={dialogRef}
-      className="dialog"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        // Escape would close it without a decision.
-        event.preventDefault();
-      }}
-    >
-      <h2 id={titleId}>Notiz von außen geändert</h2>
+    <ModalDialog title="Notiz von außen geändert">
       <p>
         „{noteName}“ wurde außerhalb von Alexandria geändert, während du hier noch nicht
         gespeicherte Eingaben hattest. Welche Fassung soll gelten?
@@ -48,6 +28,6 @@ export function ConflictDialog({ noteName, onLoadFileVersion, onKeepOwnVersion }
           Meine Fassung behalten
         </button>
       </div>
-    </dialog>
+    </ModalDialog>
   );
 }
