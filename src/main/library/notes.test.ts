@@ -358,3 +358,45 @@ describe('last open note', () => {
     expect(await lastOpenNote(library)).toBe('Gedanken.md');
   });
 });
+
+describe('place of a note tree entry, for showing it in the file explorer', () => {
+  it('is where its note, its subfolder or the note folder itself lies on this machine', async () => {
+    const { library, noteFolder } = await machineWithBook();
+    await mkdir(join(noteFolder, 'Figuren'));
+    await writeFile(join(noteFolder, 'Figuren', 'Hans Castorp.md'), '');
+
+    expect(await library.locateNoteTreeEntry(bookId, 'Figuren/Hans Castorp.md')).toBe(
+      join(noteFolder, 'Figuren', 'Hans Castorp.md'),
+    );
+    expect(await library.locateNoteTreeEntry(bookId, 'Figuren')).toBe(join(noteFolder, 'Figuren'));
+    expect(await library.locateNoteTreeEntry(bookId, '')).toBe(noteFolder);
+  });
+
+  it('follows the note folder where the reader moved it', async () => {
+    const { library, libraryPath, noteFolder } = await machineWithBook();
+    await library.readNoteTree(bookId);
+    const moved = join(libraryPath, 'notes', 'Gelesen', 'Zauberberg');
+    await mkdir(join(libraryPath, 'notes', 'Gelesen'));
+    await rename(noteFolder, moved);
+
+    expect(await library.locateNoteTreeEntry(bookId, '')).toBe(moved);
+  });
+
+  it('is unknown for entries that are gone or are no part of the note tree', async () => {
+    const { library, noteFolder } = await machineWithBook();
+    await writeFile(join(noteFolder, 'karte.png'), '');
+    await mkdir(join(noteFolder, '.versteckt'));
+
+    for (const entry of ['Gibt es nicht.md', 'karte.png', '.versteckt', '..', '../..']) {
+      expect(await library.locateNoteTreeEntry(bookId, entry)).toBeUndefined();
+    }
+  });
+
+  it('is unknown when the reader deleted the note folder, which is not created again', async () => {
+    const { library, noteFolder } = await machineWithBook();
+    await rm(noteFolder, { recursive: true });
+
+    expect(await library.locateNoteTreeEntry(bookId, '')).toBeUndefined();
+    expect(await isFolder(noteFolder)).toBe(false);
+  });
+});

@@ -14,3 +14,19 @@ export function withoutNoteExtension(name: string): string {
 export function isNoteName(name: string): boolean {
   return /\.md$/i.test(name);
 }
+
+/** The folder a note or subfolder lies in; `''` for the note folder itself. */
+export function folderOf(path: NotePath): NotePath {
+  const end = path.lastIndexOf('/');
+  return end === -1 ? '' : path.slice(0, end);
+}
+
+/**
+ * The subfolders from the top of the note tree down to a folder, the folder itself last; none for
+ * the note folder itself (`''`).
+ */
+export function foldersOnTheWayTo(folder: NotePath): NotePath[] {
+  if (folder === '') return [];
+  const names = folder.split('/');
+  return names.map((_name, index) => names.slice(0, index + 1).join('/'));
+}

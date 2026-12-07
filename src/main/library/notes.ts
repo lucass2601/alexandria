@@ -2,7 +2,8 @@
 // and writing them. Only subfolders and `.md` files are part of the tree; entries starting with a
 // dot (like the identity file) and all other files belong to the reader and are never touched.
 import { createHash } from 'node:crypto';
-import { mkdir, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import { mkdir, readdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { extname, isAbsolute, join, relative, sep } from 'node:path';
 import type {
   NotePath,
@@ -104,6 +105,47 @@ async function createEntry(
     throw error;
   }
   return { status: 'created', path: joinNotePath(folder, name) };
+}
+
+/**
+ * Where an entry of the note tree lies: a note, a subfolder, or the note folder itself (`''`);
+ * `undefined` if it is gone or is no entry of the tree.
+ */
+export async function locateEntry(
+  noteFolder: string,
+  entry: NotePath,
+): Promise<string | undefined> {
+  const path = pathInOrUndefined(noteFolder, entry);
+  if (path === undefined) return undefined;
+  const kind = await entryKindAt(path);
+  if (kind === 'folder' || (kind === 'file' && isNoteName(entry))) return path;
+  return undefined;
+}
+
+/** The folders of the list that are subfolders in the note tree now, in their order. */
+export async function existingSubfolders(
+  noteFolder: string,
+  folders: readonly NotePath[],
+): Promise<NotePath[]> {
+  const existing = await Promise.all(
+    folders.map(async (folder) => {
+      const path = folder === '' ? undefined : pathInOrUndefined(noteFolder, folder);
+      return path !== undefined && (await entryKindAt(path)) === 'folder';
+    }),
+  );
+  return folders.filter((_folder, index) => existing[index]);
+}
+
+async function entryKindAt(path: string): Promise<'folder' | 'file' | undefined> {
+  let found: Stats;
+  try {
+    found = await stat(path);
+  } catch (error) {
+    if (isNoFile(error)) return undefined;
+    throw error;
+  }
+  if (found.isDirectory()) return 'folder';
+  return found.isFile() ? 'file' : undefined;
 }
 
 /** A note as it is in its file. */

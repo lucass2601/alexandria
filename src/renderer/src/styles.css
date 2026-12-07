@@ -436,6 +436,12 @@ button:disabled {
   color: var(--mute);
 }
 
+/* The entry clicked last, which new entries and later shortcuts act on: a frame, so that it also
+   shows on the open note. */
+.note-tree .selected {
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 55%, transparent);
+}
+
 .note-tree .folder.selected {
   color: var(--ink);
 }

@@ -1,9 +1,16 @@
 import { useState, type MouseEvent } from 'react';
-import type { NotePath, NoteTreeEntry } from '../../../shared/api';
+import type { NotePath, NoteTreeEntry, NoteTreeTarget } from '../../../shared/api';
 import { withoutNoteExtension } from './note-names';
 
 /** The kind of entry the reader is naming in the tree. */
 export type NewEntryKind = 'note' | 'folder';
+
+/** A new entry the reader is naming in the tree. */
+export interface NewEntry {
+  kind: NewEntryKind;
+  /** The folder it goes into; `''` is the note folder itself. */
+  folder: NotePath;
+}
 
 interface Props {
   entries: NoteTreeEntry[];
@@ -11,37 +18,52 @@ interface Props {
   openNote: NotePath | undefined;
   /** Whether the open note has input not saved yet; it shows a dot then, like a tab in VS Code. */
   openNoteUnsaved: boolean;
-  /** Where new entries are created; `''` is the note folder itself. */
-  selectedFolder: NotePath;
+  /** The entry the reader clicked last; the note folder itself if none is selected. */
+  selected: NoteTreeTarget;
   collapsedFolders: ReadonlySet<NotePath>;
-  /** The kind of entry being named, while the reader types its name. */
-  newEntry: NewEntryKind | undefined;
+  /** The entry being named, while the reader types its name. */
+  newEntry: NewEntry | undefined;
   /** Why the typed name was rejected. */
   newEntryNotice: string | undefined;
-  onFolderClick: (folder: NotePath) => void;
-  onNoteClick: (note: NotePath) => void;
-  /** The reader clicked the tree outside of any entry. */
-  onBackgroundClick: () => void;
+  /** The reader clicked an entry, or the free area of the tree (the note folder itself). */
+  onClick: (target: NoteTreeTarget) => void;
+  /** The reader right-clicked an entry, or the free area of the tree. */
+  onRightClick: (target: NoteTreeTarget) => void;
+  /** The reader asked for a new entry with the buttons below the tree. */
   onNewEntry: (kind: NewEntryKind) => void;
   onNewEntryNamed: (name: string) => void;
   onNewEntryCanceled: () => void;
 }
 
+const noteFolder: NoteTreeTarget = { kind: 'noteFolder' };
+
 /**
- * The note tree of a book: its subfolders, which open and close, and its notes. New notes and
- * subfolders are named right in the tree, in the selected folder.
+ * The note tree of a book, like the file explorer of VS Code: its subfolders, which open and
+ * close, and its notes. The entry clicked last is selected; new notes and subfolders are named
+ * right in the tree.
  */
 export function NoteTree(props: Props) {
-  const { entries, onBackgroundClick, onNewEntry } = props;
+  const { entries, onClick, onRightClick, onNewEntry } = props;
 
-  function clickOnBackground(event: MouseEvent) {
-    if (event.target === event.currentTarget) onBackgroundClick();
+  function clickOnFreeArea(event: MouseEvent) {
+    if (event.target === event.currentTarget) onClick(noteFolder);
   }
 
   return (
-    <nav className="note-tree" aria-label="Notizen" onClick={clickOnBackground}>
+    <nav
+      className="note-tree"
+      aria-label="Notizen"
+      onClick={clickOnFreeArea}
+      onContextMenu={(event) => {
+        // The field for a new name keeps the menu for editing text.
+        if (event.target instanceof HTMLInputElement) return;
+        // Entries handle their own right-click; anything else stands for the free area.
+        event.preventDefault();
+        onRightClick(noteFolder);
+      }}
+    >
       <NoteTreeList {...props} folder="" entries={entries} />
-      <div className="note-tree-actions" onClick={clickOnBackground}>
+      <div className="note-tree-actions" onClick={clickOnFreeArea}>
         <button
           className="small"
           onClick={() => {
@@ -64,28 +86,44 @@ export function NoteTree(props: Props) {
 }
 
 function NoteTreeList(props: Props & { folder: NotePath }) {
-  const { entries, folder, openNote, selectedFolder, collapsedFolders, newEntry } = props;
-  const namingHere = newEntry !== undefined && selectedFolder === folder;
+  const { entries, folder, openNote, selected, collapsedFolders, newEntry } = props;
+  const namingHere = newEntry?.folder === folder;
   if (entries.length === 0 && !namingHere) return null;
+
+  function entryEvents(target: NoteTreeTarget) {
+    return {
+      onClick: () => {
+        props.onClick(target);
+      },
+      onContextMenu: (event: MouseEvent) => {
+        event.preventDefault();
+        event.stopPropagation();
+        props.onRightClick(target);
+      },
+    };
+  }
+
   return (
     <ul>
       {namingHere && (
         <NewEntryName
-          kind={newEntry}
+          kind={newEntry.kind}
           notice={props.newEntryNotice}
           onNamed={props.onNewEntryNamed}
           onCanceled={props.onNewEntryCanceled}
         />
       )}
-      {entries.map((entry) =>
-        entry.kind === 'folder' ? (
+      {entries.map((entry) => {
+        const isSelected =
+          selected.kind !== 'noteFolder' &&
+          selected.kind === entry.kind &&
+          selected.path === entry.path;
+        return entry.kind === 'folder' ? (
           <li key={entry.path}>
             <button
-              className={entry.path === selectedFolder ? 'folder selected' : 'folder'}
+              className={isSelected ? 'folder selected' : 'folder'}
               aria-expanded={!collapsedFolders.has(entry.path)}
-              onClick={() => {
-                props.onFolderClick(entry.path);
-              }}
+              {...entryEvents({ kind: 'folder', path: entry.path })}
             >
               <span className="folder-marker" aria-hidden="true">
                 {collapsedFolders.has(entry.path) ? '▸' : '▾'}
@@ -99,11 +137,9 @@ function NoteTreeList(props: Props & { folder: NotePath }) {
         ) : (
           <li key={entry.path}>
             <button
-              className="note"
+              className={isSelected ? 'note selected' : 'note'}
               aria-current={entry.path === openNote ? 'true' : undefined}
-              onClick={() => {
-                props.onNoteClick(entry.path);
-              }}
+              {...entryEvents({ kind: 'note', path: entry.path })}
             >
               {withoutNoteExtension(entry.name)}
               {entry.path === openNote && props.openNoteUnsaved && (
@@ -114,8 +150,8 @@ function NoteTreeList(props: Props & { folder: NotePath }) {
               )}
             </button>
           </li>
-        ),
-      )}
+        );
+      })}
     </ul>
   );
 }

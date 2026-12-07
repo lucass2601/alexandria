@@ -37,7 +37,7 @@ _Code_: `readingProgress`
 _Avoid_: Lesezeichen, Position
 
 **App-Datenordner**:
-Der Ordner des Systems, in dem Alexandria ablegt, was nur diesen Rechner betrifft und nie synchronisiert wird: welche **Bibliothek** geöffnet ist, wie breit der Leser den **Arbeitsbereich** gezogen hat, und die lokalen Kopien der **Bücher**.
+Der Ordner des Systems, in dem Alexandria ablegt, was nur diesen Rechner betrifft und nie synchronisiert wird: welche **Bibliothek** geöffnet ist, wie breit der Leser den **Arbeitsbereich** gezogen hat, welche Ordner im **Notizbaum** eines **Buchs** zugeklappt sind (pro **Buch-ID**), und die lokalen Kopien der **Bücher**.
 _Code_: `appData`
 _Avoid_: Profil, Cache, Einstellungsordner
 
@@ -67,6 +67,11 @@ _Avoid_: Kommentar, Annotation
 Die Unterordner und **Notizen** eines **Notizordners**, wie der **Arbeitsbereich** sie zeigt. Einträge, die mit einem Punkt beginnen, und andere Dateien gehören nicht dazu.
 _Code_: `noteTree`
 _Avoid_: Dateibaum, Explorer
+
+**Auswahl** (im **Notizbaum**):
+Der zuletzt angeklickte Eintrag des **Notizbaums**, ein Unterordner oder eine **Notiz**; nach einem Klick auf die freie Fläche ist nichts ausgewählt. Neue Einträge entstehen im ausgewählten Ordner bzw. im Ordner der ausgewählten **Notiz**, sonst in der obersten Ebene. Die Auswahl ist nicht dasselbe wie die offene **Notiz**: Ein Rechtsklick wählt aus, öffnet aber nichts.
+_Code_: `selected`
+_Avoid_: Fokus, Markierung
 
 **Arbeitsbereich**:
 Der Teil der Leseansicht rechts neben dem Buchtext, mit dem **Notizbaum** des **Buchs** und dem Editor für die offene **Notiz**.

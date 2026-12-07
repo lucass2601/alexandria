@@ -1,6 +1,10 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, shell } from 'electron';
-import { noteFolderChangedChannel, saveRequestedChannel } from '../shared/api';
+import {
+  noteFolderChangedChannel,
+  noteTreeMenuChosenChannel,
+  saveRequestedChannel,
+} from '../shared/api';
 import { createAppApi } from './app-api';
 import { closeWhenRendererAgrees } from './closing';
 import { offerContextMenu } from './context-menu';
@@ -9,6 +13,7 @@ import { serveApi } from './ipc';
 import { createLibrary, type Clock, type Library } from './library/library';
 import { installApplicationMenu } from './menu';
 import { registerNoteImageScheme, serveNoteImages } from './note-images';
+import { popUpNoteTreeMenu } from './note-tree-menu';
 
 // End-to-end tests start the app with a temporary app data folder.
 const appDataOverride = process.env.ALEXANDRIA_APP_DATA_DIR;
@@ -94,9 +99,23 @@ void app.whenReady().then(() => {
       dialogs: systemDialogs(() => mainWindow),
       // End-to-end tests replace `shell.openExternal` in the main process.
       browser: { open: (url) => shell.openExternal(url) },
+      // End-to-end tests replace `shell.showItemInFolder` and the menu's `popup`.
+      fileManager: {
+        showItem: (path) => {
+          shell.showItemInFolder(path);
+        },
+      },
+      menus: {
+        showNoteTreeMenu: (choose) => {
+          if (mainWindow) popUpNoteTreeMenu(mainWindow, choose);
+        },
+      },
       events: {
         noteFolderChanged: (change) => {
           mainWindow?.webContents.send(noteFolderChangedChannel, change);
+        },
+        noteTreeMenuChosen: (choice) => {
+          mainWindow?.webContents.send(noteTreeMenuChosenChannel, choice);
         },
       },
     }),

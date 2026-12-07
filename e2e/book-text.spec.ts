@@ -4,6 +4,9 @@ import { chapterFileName, type TestChapter, type TestEpub } from '../test-suppor
 import {
   addBook,
   bookInLibrary,
+  catchContextMenus,
+  chooseInContextMenu,
+  contextMenuItems,
   launchWithNewLibrary,
   linksOpenedInBrowser,
   recordLinksOpenedInBrowser,
@@ -306,12 +309,7 @@ test('text in the book can be copied through the context menu', async () => {
     title: 'Buch zum Kopieren',
     text: 'Als Gregor Samsa eines Morgens erwachte.',
   });
-  // The context menu is a menu of the system; the test takes it instead of showing it.
-  await app.evaluate(({ Menu }) => {
-    Menu.prototype.popup = function (this: Electron.Menu) {
-      Object.assign(globalThis, { shownContextMenu: this });
-    };
-  });
+  await catchContextMenus(app);
   const text = bookSection(window, 0).getByText('Als Gregor Samsa eines Morgens erwachte.');
 
   await withEmptyClipboard(app, async () => {
@@ -320,19 +318,8 @@ test('text in the book can be copied through the context menu', async () => {
     await text.selectText();
     await text.click({ button: 'right' });
 
-    await expect
-      .poll(() =>
-        app.evaluate(() =>
-          (
-            globalThis as unknown as { shownContextMenu?: Electron.Menu }
-          ).shownContextMenu?.items.map((item) => item.label),
-        ),
-      )
-      .toEqual(['Kopieren']);
-    await app.evaluate(() => {
-      const menu = (globalThis as unknown as { shownContextMenu: Electron.Menu }).shownContextMenu;
-      menu.items.find((item) => item.label === 'Kopieren')?.click();
-    });
+    await expect.poll(() => contextMenuItems(app)).toEqual(['Kopieren']);
+    await chooseInContextMenu(app, 'Kopieren');
 
     await expect.poll(() => clipboardText(app)).toBe('Als Gregor Samsa eines Morgens erwachte.');
   });

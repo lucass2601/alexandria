@@ -1,5 +1,6 @@
 import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { NotePath } from '../../shared/api';
 import { isFileNotFound, writeFileAtomically } from './files';
 
 /** What this machine remembers about itself. Lives in the app data folder and is never synced. */
@@ -7,6 +8,8 @@ export interface MachineSettings {
   libraryPath?: string;
   /** The width the reader gave the workspace in the reading view, in CSS pixels. */
   workspaceWidth?: number;
+  /** The folders of the note tree the reader collapsed, by book ID. */
+  collapsedNoteFolders?: Readonly<Record<string, readonly NotePath[]>>;
 }
 
 const settingsFile = 'settings.json';
@@ -23,14 +26,15 @@ export async function readMachineSettings(appDataPath: string): Promise<MachineS
 }
 
 /**
- * Changes some settings and keeps the others. Callers must not change the settings concurrently:
- * one change could overwrite the other.
+ * Changes some settings and keeps the others. The change gets the settings as they are. Callers
+ * must not change the settings concurrently: one change could overwrite the other.
  */
 export async function updateMachineSettings(
   appDataPath: string,
-  change: Partial<MachineSettings>,
+  change: (settings: MachineSettings) => Partial<MachineSettings>,
 ): Promise<void> {
-  const settings = { ...(await readMachineSettings(appDataPath)), ...change };
+  const current = await readMachineSettings(appDataPath);
+  const settings = { ...current, ...change(current) };
   await mkdir(appDataPath, { recursive: true });
   await writeFileAtomically(join(appDataPath, settingsFile), JSON.stringify(settings, null, 2));
 }
@@ -46,12 +50,32 @@ function parseMachineSettings(content: string): MachineSettings {
   } catch {
     return {};
   }
-  if (typeof parsed !== 'object' || parsed === null) return {};
-  const { libraryPath, workspaceWidth } = parsed as Record<string, unknown>;
+  if (!isObject(parsed)) return {};
+  const { libraryPath, workspaceWidth, collapsedNoteFolders } = parsed;
   const settings: MachineSettings = {};
   if (typeof libraryPath === 'string') settings.libraryPath = libraryPath;
   if (isWidth(workspaceWidth)) settings.workspaceWidth = workspaceWidth;
+  if (isObject(collapsedNoteFolders)) {
+    settings.collapsedNoteFolders = parseCollapsedNoteFolders(collapsedNoteFolders);
+  }
   return settings;
+}
+
+/** Keeps the books with a list of folders, and of each list the folders that are text. */
+function parseCollapsedNoteFolders(
+  byBook: Record<string, unknown>,
+): Record<string, readonly NotePath[]> {
+  const parsed: Record<string, readonly NotePath[]> = {};
+  for (const [bookId, folders] of Object.entries(byBook)) {
+    if (Array.isArray(folders)) {
+      parsed[bookId] = folders.filter((folder): folder is string => typeof folder === 'string');
+    }
+  }
+  return parsed;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isWidth(value: unknown): value is number {

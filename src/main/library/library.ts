@@ -185,6 +185,12 @@ export interface Library {
    */
   readNoteImage(bookId: string, image: NotePath): Promise<notes.NoteImage | undefined>;
   /**
+   * Where an entry of a book's note tree lies on this machine, for showing it in the file
+   * explorer: a note, a subfolder, or the note folder itself (`''`). `undefined` if it is gone or
+   * is no entry of the tree. Never creates a note folder the reader deleted.
+   */
+  locateNoteTreeEntry(bookId: string, entry: NotePath): Promise<string | undefined>;
+  /**
    * Watches the note folder of a book, wherever the reader moves it, and reports changes made
    * outside Alexandria, bundled: that the note tree changed, and whether the book's open note
    * changed or went. Alexandria's own saving is not reported. Returns a function that stops it.
@@ -204,6 +210,17 @@ export interface Library {
    * folder: another machine of the same library keeps its own width.
    */
   saveWorkspaceWidth(width: number): Promise<void>;
+
+  /**
+   * The folders of a book's note tree the reader collapsed on this machine, as saved. Folders
+   * that are no longer there are left out.
+   */
+  readCollapsedNoteFolders(bookId: string): Promise<NotePath[]>;
+  /**
+   * Remembers which folders of a book's note tree the reader collapsed, on this machine only: it
+   * lives in the app data folder.
+   */
+  saveCollapsedNoteFolders(bookId: string, folders: readonly NotePath[]): Promise<void>;
 }
 
 export function createLibrary(dependencies: LibraryDependencies): Library {
@@ -232,7 +249,9 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
 
   async function open(libraryPath: string, remember: boolean): Promise<void> {
     if (remember) {
-      await machineSettingsAccess(() => updateMachineSettings(appDataPath, { libraryPath }));
+      await machineSettingsAccess(() =>
+        updateMachineSettings(appDataPath, () => ({ libraryPath })),
+      );
     }
     openedLibraryPath = libraryPath;
     bookOpenedForReading = undefined;
@@ -631,11 +650,40 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       };
     },
 
+    async locateNoteTreeEntry(bookId, entry) {
+      const noteFolder = await existingNoteFolderOf(await openLibraryPath(), bookId);
+      if (noteFolder === undefined) return undefined;
+      return notes.locateEntry(noteFolder, entry);
+    },
+
     readWorkspaceWidth: async () =>
       (await machineSettingsAccess(() => readMachineSettings(appDataPath))).workspaceWidth,
 
     saveWorkspaceWidth: (width) =>
-      machineSettingsAccess(() => updateMachineSettings(appDataPath, { workspaceWidth: width })),
+      machineSettingsAccess(() =>
+        updateMachineSettings(appDataPath, () => ({ workspaceWidth: width })),
+      ),
+
+    async readCollapsedNoteFolders(bookId) {
+      const settings = await machineSettingsAccess(() => readMachineSettings(appDataPath));
+      const saved = settings.collapsedNoteFolders?.[bookId] ?? [];
+      if (saved.length === 0) return [];
+      const noteFolder = await existingNoteFolderOf(await openLibraryPath(), bookId);
+      if (noteFolder === undefined) return [];
+      return notes.existingSubfolders(noteFolder, saved);
+    },
+
+    saveCollapsedNoteFolders: (bookId, folders) =>
+      machineSettingsAccess(() =>
+        updateMachineSettings(appDataPath, ({ collapsedNoteFolders }) => {
+          const otherBooks = Object.entries(collapsedNoteFolders ?? {}).filter(
+            ([otherBookId]) => otherBookId !== bookId,
+          );
+          // A book with all folders open has no entry: the file keeps only what matters.
+          const thisBook = folders.length === 0 ? [] : [[bookId, [...folders]] as const];
+          return { collapsedNoteFolders: Object.fromEntries([...otherBooks, ...thisBook]) };
+        }),
+      ),
   };
 }
 

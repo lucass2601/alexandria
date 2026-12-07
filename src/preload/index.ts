@@ -6,11 +6,13 @@ import {
   closeAnsweredChannel,
   closeRequestedChannel,
   noteFolderChangedChannel,
+  noteTreeMenuChosenChannel,
   saveRequestedChannel,
   type AlexandriaApi,
   type AlexandriaEvents,
   type CloseAnswer,
   type NoteFolderChange,
+  type NoteTreeMenuChoice,
 } from '../shared/api';
 
 // Hands each API method one-to-one to the main process. The renderer sees `window.alexandria`.
@@ -75,6 +77,16 @@ const events: AlexandriaEvents = {
     ipcRenderer.on(saveRequestedChannel, onRequest);
     return () => {
       ipcRenderer.removeListener(saveRequestedChannel, onRequest);
+    };
+  },
+
+  onNoteTreeMenuChoice(listener) {
+    function onChoice(_event: unknown, choice: NoteTreeMenuChoice) {
+      listener(choice);
+    }
+    ipcRenderer.on(noteTreeMenuChosenChannel, onChoice);
+    return () => {
+      ipcRenderer.removeListener(noteTreeMenuChosenChannel, onChoice);
     };
   },
 };

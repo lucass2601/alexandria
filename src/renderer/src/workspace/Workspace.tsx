@@ -8,15 +8,21 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import type { NotePath, NoteTreeCreation, NoteTreeEntry } from '../../../shared/api';
+import type {
+  NotePath,
+  NoteTreeCreation,
+  NoteTreeEntry,
+  NoteTreeTarget,
+} from '../../../shared/api';
 import { noteImageUrl } from '../../../shared/note-images';
 import { ConflictDialog } from './ConflictDialog';
 import type { ImageDisplay } from './live-preview';
 import { LossWarningDialog } from './LossWarningDialog';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
 import { linkTargetOf } from './note-links';
-import { isNoteName, noteNameOf } from './note-names';
-import { NoteTree, type NewEntryKind } from './NoteTree';
+import { folderOf, isNoteName, noteNameOf } from './note-names';
+import { NoteTree, type NewEntry, type NewEntryKind } from './NoteTree';
+import { useCollapsedFolders } from './use-collapsed-folders';
 import { useOpenNote, type OpenNote } from './use-open-note';
 
 interface Props {
@@ -54,9 +60,14 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     useOpenNote(bookId, onFailure);
   const note = content?.status === 'removed' ? undefined : content;
   const [tree, setTree] = useState<NoteTreeEntry[]>([]);
-  const [collapsedFolders, setCollapsedFolders] = useState<ReadonlySet<NotePath>>(new Set());
-  const [selectedFolder, setSelectedFolder] = useState(() => folderOf(lastOpenNote ?? ''));
-  const [newEntry, setNewEntry] = useState<NewEntryKind>();
+  const openPath = note?.path;
+  const collapsedFolders = useCollapsedFolders(bookId, openPath, onFailure);
+  const { reveal } = collapsedFolders;
+  // The entry the reader clicked last: the note opening with the book until they click one.
+  const [selected, setSelected] = useState<NoteTreeTarget>(() =>
+    lastOpenNote === undefined ? noteFolder : { kind: 'note', path: lastOpenNote },
+  );
+  const [newEntry, setNewEntry] = useState<NewEntry>();
   const [newEntryNotice, setNewEntryNotice] = useState<string>();
   const editorRef = useRef<NoteEditorHandle>(null);
   // A note just created: the editor takes the focus once it shows it.
@@ -64,7 +75,6 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   // Counts the changes in the note folder: images load anew after each, a file may have changed.
   const [noteFolderVersion, setNoteFolderVersion] = useState(0);
   const [editorNotice, showEditorNotice] = useBriefNotice();
-  const openPath = note?.path;
   const showImage = useMemo(
     () =>
       openPath === undefined
@@ -76,8 +86,8 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   const reloadTree = useCallback(async () => {
     const entries = await window.alexandria.readNoteTree(bookId);
     setTree(entries);
-    // New entries cannot go into a folder that was removed outside Alexandria.
-    setSelectedFolder((folder) => (hasFolder(entries, folder) ? folder : ''));
+    // An entry removed outside Alexandria can no longer be selected.
+    setSelected((target) => (isInTree(entries, target) ? target : noteFolder));
   }, [bookId]);
 
   // The tree follows the note folder: no need for the reader to refresh anything.
@@ -111,6 +121,20 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     };
   }, [bookId, lastOpenNote, open, onFailure]);
 
+  // What the reader chose in the menu of the tree, which the main process shows.
+  useEffect(
+    () =>
+      window.alexandria.onNoteTreeMenuChoice((choice) => {
+        if (choice.bookId !== bookId) return;
+        const kind: NewEntryKind = choice.command === 'newNote' ? 'note' : 'folder';
+        const folder = folderForNewEntries(choice.target);
+        setNewEntry({ kind, folder });
+        setNewEntryNotice(undefined);
+        reveal(folder);
+      }),
+    [bookId, reveal],
+  );
+
   useImperativeHandle(
     ref,
     () => ({ saveBeforeLeaving: () => saveBeforeLeaving('leaveReadingView') }),
@@ -124,7 +148,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   }, [note]);
 
   function openNote(path: NotePath) {
-    setSelectedFolder(folderOf(path));
+    setSelected({ kind: 'note', path });
     void open(path);
   }
 
@@ -150,24 +174,32 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
     }
   }
 
-  function toggleFolder(folder: NotePath) {
-    setSelectedFolder(folder);
-    setCollapsedFolders((collapsed) => {
-      const changed = new Set(collapsed);
-      if (!changed.delete(folder)) changed.add(folder);
-      return changed;
-    });
+  function clickInTree(target: NoteTreeTarget) {
+    switch (target.kind) {
+      case 'note':
+        openNote(target.path);
+        return;
+      case 'folder':
+        setSelected(target);
+        collapsedFolders.toggle(target.path);
+        return;
+      case 'noteFolder':
+        setSelected(target);
+    }
+  }
+
+  function rightClickInTree(target: NoteTreeTarget) {
+    // Like a click, a right-click selects; it never opens a note or folder.
+    setSelected(target);
+    window.alexandria.showNoteTreeMenu(bookId, target).catch(onFailure);
   }
 
   function startNaming(kind: NewEntryKind) {
-    setNewEntry(kind);
+    const folder = folderForNewEntries(selected);
+    setNewEntry({ kind, folder });
     setNewEntryNotice(undefined);
-    // The new entry is named inside the selected folder, so it must be open.
-    setCollapsedFolders((collapsed) => {
-      const changed = new Set(collapsed);
-      changed.delete(selectedFolder);
-      return changed;
-    });
+    // The new entry is named inside its folder, so it must be open.
+    reveal(folder);
   }
 
   function stopNaming() {
@@ -177,13 +209,13 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
 
   async function createNamedEntry(name: string) {
     if (newEntry === undefined) return;
-    const kind = newEntry;
+    const { kind, folder } = newEntry;
     let creation: NoteTreeCreation;
     try {
       creation =
         kind === 'note'
-          ? await window.alexandria.createNote(bookId, selectedFolder, name)
-          : await window.alexandria.createNoteSubfolder(bookId, selectedFolder, name);
+          ? await window.alexandria.createNote(bookId, folder, name)
+          : await window.alexandria.createNoteSubfolder(bookId, folder, name);
       if (creation.status === 'created') await reloadTree();
     } catch (error) {
       onFailure(error);
@@ -199,7 +231,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
       case 'created':
         stopNaming();
         if (kind === 'folder') {
-          setSelectedFolder(creation.path);
+          setSelected({ kind: 'folder', path: creation.path });
         } else {
           focusEditorFor.current = creation.path;
           openNote(creation.path);
@@ -210,18 +242,16 @@ export function Workspace({ bookId, lastOpenNote, onFailure, ref }: Props) {
   return (
     <section className="workspace" aria-label="Arbeitsbereich">
       <NoteTree
-        entries={tree}
+        // Until this machine's collapsed folders are known, the tree would show them open.
+        entries={collapsedFolders.loaded ? tree : []}
         openNote={note?.path}
         openNoteUnsaved={note?.status === 'unsaved' || note?.status === 'saveFailed'}
-        selectedFolder={selectedFolder}
-        collapsedFolders={collapsedFolders}
+        selected={selected}
+        collapsedFolders={collapsedFolders.collapsed}
         newEntry={newEntry}
         newEntryNotice={newEntryNotice}
-        onFolderClick={toggleFolder}
-        onNoteClick={openNote}
-        onBackgroundClick={() => {
-          setSelectedFolder('');
-        }}
+        onClick={clickInTree}
+        onRightClick={rightClickInTree}
         onNewEntry={startNaming}
         onNewEntryNamed={(name) => void createNamedEntry(name)}
         onNewEntryCanceled={stopNaming}
@@ -336,10 +366,33 @@ function useBriefNotice(): [string | undefined, (notice: string) => void] {
   return [notice, show];
 }
 
-/** The folder a note or subfolder lies in; `''` for the note folder itself. */
-function folderOf(path: NotePath): NotePath {
-  const end = path.lastIndexOf('/');
-  return end === -1 ? '' : path.slice(0, end);
+const noteFolder: NoteTreeTarget = { kind: 'noteFolder' };
+
+/**
+ * Where new entries go when the reader acts on an entry of the tree: into a folder, into the
+ * folder of a note, or to the top.
+ */
+function folderForNewEntries(target: NoteTreeTarget): NotePath {
+  switch (target.kind) {
+    case 'folder':
+      return target.path;
+    case 'note':
+      return folderOf(target.path);
+    case 'noteFolder':
+      return '';
+  }
+}
+
+/** Whether the tree has the entry; the note folder itself it always has. */
+function isInTree(entries: NoteTreeEntry[], target: NoteTreeTarget): boolean {
+  switch (target.kind) {
+    case 'folder':
+      return hasFolder(entries, target.path);
+    case 'note':
+      return hasNote(entries, target.path);
+    case 'noteFolder':
+      return true;
+  }
 }
 
 /**

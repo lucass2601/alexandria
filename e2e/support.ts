@@ -129,3 +129,62 @@ export function linksOpenedInBrowser(app: ElectronApplication): Promise<string[]
     () => (globalThis as unknown as { linksOpenedInBrowser: string[] }).linksOpenedInBrowser,
   );
 }
+
+/**
+ * Takes the context menus of the system instead of showing them: Playwright cannot click them.
+ * The menu shown last is kept in the main process for {@link contextMenuItems} and
+ * {@link chooseInContextMenu}.
+ */
+export async function catchContextMenus(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ Menu }) => {
+    Menu.prototype.popup = function (this: Electron.Menu) {
+      Object.assign(globalThis, { shownContextMenu: this });
+    };
+  });
+}
+
+/** The labels of the context menu shown last; a separator is `—`. Empty while none was shown. */
+export function contextMenuItems(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(
+    () =>
+      (globalThis as unknown as { shownContextMenu?: Electron.Menu }).shownContextMenu?.items.map(
+        (item) => (item.type === 'separator' ? '—' : item.label),
+      ) ?? [],
+  );
+}
+
+/** Forgets the context menu shown last, so that the next one is known to be new. */
+export async function forgetContextMenu(app: ElectronApplication): Promise<void> {
+  await app.evaluate(() => {
+    Object.assign(globalThis, { shownContextMenu: undefined });
+  });
+}
+
+/** Chooses an item of the context menu shown last, as the reader would by clicking it. */
+export async function chooseInContextMenu(app: ElectronApplication, label: string): Promise<void> {
+  await app.evaluate((_electron, chosen) => {
+    const menu = (globalThis as unknown as { shownContextMenu?: Electron.Menu }).shownContextMenu;
+    const item = menu?.items.find((candidate) => candidate.label === chosen);
+    if (item === undefined) throw new Error(`No item in the context menu: ${chosen}`);
+    // Typed as `Function` by Electron.
+    (item.click as () => void)();
+  }, label);
+}
+
+/** Replaces showing files in the system's file manager: the main process only records them. */
+export async function recordItemsShownInFileManager(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ shell }) => {
+    const shown: string[] = [];
+    Object.assign(globalThis, { itemsShownInFileManager: shown });
+    shell.showItemInFolder = (path) => {
+      shown.push(path);
+    };
+  });
+}
+
+/** The paths shown in the system's file manager since {@link recordItemsShownInFileManager}. */
+export function itemsShownInFileManager(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(
+    () => (globalThis as unknown as { itemsShownInFileManager: string[] }).itemsShownInFileManager,
+  );
+}

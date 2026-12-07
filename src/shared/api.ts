@@ -139,6 +139,24 @@ export type NoteTreeEntry =
   /** A Markdown file; `name` includes its extension `.md`. */
   | { kind: 'note'; name: string; path: NotePath };
 
+/**
+ * Something in the note tree the reader acts on: a subfolder, a note, or the note folder itself,
+ * which the free area of the tree stands for.
+ */
+export type NoteTreeTarget =
+  { kind: 'folder'; path: NotePath } | { kind: 'note'; path: NotePath } | { kind: 'noteFolder' };
+
+/** What the reader can choose in the menu of the note tree that the renderer carries out. */
+export type NoteTreeCommand = 'newNote' | 'newFolder';
+
+/** The reader chose a command in the menu of the note tree (see `showNoteTreeMenu`). */
+export interface NoteTreeMenuChoice {
+  bookId: string;
+  /** What the reader right-clicked. */
+  target: NoteTreeTarget;
+  command: NoteTreeCommand;
+}
+
 /** Result of creating a note or subfolder in the note tree. */
 export type NoteTreeCreation =
   | { status: 'created'; path: NotePath }
@@ -267,6 +285,20 @@ export interface AlexandriaApi {
   watchNoteFolder(bookId: string): Promise<void>;
   /** Stops watching the note folder. */
   stopWatchingNoteFolder(): Promise<void>;
+  /**
+   * Shows the system's context menu for something the reader right-clicked in the note tree of a
+   * book. „Im Datei-Explorer zeigen“ (macOS: „Im Finder zeigen“) is carried out by the main
+   * process; the other commands come back through {@link AlexandriaEvents.onNoteTreeMenuChoice}.
+   * Resolves once the menu is shown.
+   */
+  showNoteTreeMenu(bookId: string, target: NoteTreeTarget): Promise<void>;
+  /**
+   * The folders of a book's note tree the reader collapsed on this machine; folders no longer
+   * there are left out.
+   */
+  readCollapsedNoteFolders(bookId: string): Promise<NotePath[]>;
+  /** Remembers on this machine which folders of a book's note tree the reader collapsed. */
+  saveCollapsedNoteFolders(bookId: string, folders: NotePath[]): Promise<void>;
 
   /**
    * Opens a link from a book or a note that leads out of Alexandria in the system's browser or
@@ -310,6 +342,9 @@ export const alexandriaApiMethods = [
   'saveNote',
   'watchNoteFolder',
   'stopWatchingNoteFolder',
+  'showNoteTreeMenu',
+  'readCollapsedNoteFolders',
+  'saveCollapsedNoteFolders',
   'openExternalLink',
   'readWorkspaceWidth',
   'saveWorkspaceWidth',
@@ -356,6 +391,11 @@ export interface AlexandriaEvents {
    * Strg/Cmd+S). Returns a function that unregisters it.
    */
   onSaveRequested(listener: () => void): () => void;
+  /**
+   * Registers a listener for the commands the reader chooses in the menu of the note tree (see
+   * {@link AlexandriaApi.showNoteTreeMenu}). Returns a function that unregisters it.
+   */
+  onNoteTreeMenuChoice(listener: (choice: NoteTreeMenuChoice) => void): () => void;
 }
 
 /** The main process tells the renderer that the app is about to close. */
@@ -371,3 +411,5 @@ export const closeAnsweredChannel = 'alexandria:closeAnswered';
 export const noteFolderChangedChannel = 'alexandria:noteFolderChanged';
 /** The main process tells the renderer that the reader asked to save at once. */
 export const saveRequestedChannel = 'alexandria:saveRequested';
+/** The main process tells the renderer what the reader chose in the menu of the note tree. */
+export const noteTreeMenuChosenChannel = 'alexandria:noteTreeMenuChosen';

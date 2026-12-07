@@ -1,7 +1,13 @@
 import { readFile } from 'node:fs/promises';
-import type { AlexandriaApi, NoteFolderChange } from '../shared/api';
+import type {
+  AlexandriaApi,
+  NoteFolderChange,
+  NoteTreeMenuChoice,
+  NoteTreeTarget,
+} from '../shared/api';
 import type { Library } from './library/library';
 import { oneAfterTheOther } from './library/one-after-the-other';
+import type { NoteTreeMenuItem } from './note-tree-menu';
 
 /** The system dialogs the app needs. Each resolves to `undefined` if the reader cancels. */
 export interface SystemDialogs {
@@ -17,15 +23,30 @@ export interface SystemBrowser {
   open(url: string): Promise<void>;
 }
 
+/** The system's file manager: the file explorer on Windows, the Finder on macOS. */
+export interface SystemFileManager {
+  /** Opens the folder a file or folder lies in, with it selected. */
+  showItem(path: string): void;
+}
+
+/** The context menus of the system. */
+export interface SystemMenus {
+  /** Shows the menu of the note tree; calls `choose` if the reader chooses an item. */
+  showNoteTreeMenu(choose: (item: NoteTreeMenuItem) => void): void;
+}
+
 /** What the main process tells the renderer beside the answers to its calls. */
 export interface RendererEvents {
   noteFolderChanged(change: NoteFolderChange): void;
+  noteTreeMenuChosen(choice: NoteTreeMenuChoice): void;
 }
 
 /** What the app API uses beside the library module. */
 export interface AppApiSystem {
   dialogs: SystemDialogs;
   browser: SystemBrowser;
+  fileManager: SystemFileManager;
+  menus: SystemMenus;
   events: RendererEvents;
 }
 
@@ -38,7 +59,7 @@ const schemesOpenedOutside = new Set(['http:', 'https:', 'mailto:']);
 /** The API the renderer sees: the library module plus what it needs of the system. */
 export function createAppApi(
   library: Library,
-  { dialogs, browser, events }: AppApiSystem,
+  { dialogs, browser, fileManager, menus, events }: AppApiSystem,
 ): AlexandriaApi {
   // The window watches one note folder at a time: that of the book it shows.
   let stopWatching: (() => void) | undefined;
@@ -48,6 +69,14 @@ export function createAppApi(
   function stopWatchingNow(): void {
     stopWatching?.();
     stopWatching = undefined;
+  }
+
+  /** Shows an entry of the note tree, or the note folder itself, in the system's file manager. */
+  async function showInFileManager(bookId: string, target: NoteTreeTarget): Promise<void> {
+    const entry = target.kind === 'noteFolder' ? '' : target.path;
+    // Gone in the meantime, e.g. deleted outside Alexandria: there is nothing to show.
+    const path = await library.locateNoteTreeEntry(bookId, entry);
+    if (path !== undefined) fileManager.showItem(path);
   }
 
   return {
@@ -123,6 +152,22 @@ export function createAppApi(
         stopWatchingNow();
         return Promise.resolve();
       }),
+
+    showNoteTreeMenu(bookId, target) {
+      menus.showNoteTreeMenu((item) => {
+        if (item === 'showInFileManager') {
+          showInFileManager(bookId, target).catch((error: unknown) => {
+            console.error('Showing an entry of the note tree in the file manager failed:', error);
+          });
+        } else {
+          events.noteTreeMenuChosen({ bookId, target, command: item });
+        }
+      });
+      return Promise.resolve();
+    },
+    readCollapsedNoteFolders: (bookId) => library.readCollapsedNoteFolders(bookId),
+    saveCollapsedNoteFolders: (bookId, folders) =>
+      library.saveCollapsedNoteFolders(bookId, folders),
 
     async openExternalLink(href) {
       let url: URL;
