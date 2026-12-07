@@ -9,6 +9,7 @@ import {
 } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
+import { livePreview } from './live-preview';
 
 /** What the workspace can do with the editor besides giving it content. */
 export interface NoteEditorHandle {
@@ -91,6 +92,7 @@ function noteEditing(readOnly: boolean): Extension {
     // Only `\n` ends a line: a `\r` from Windows stays in the text instead of being rewritten.
     EditorState.lineSeparator.of('\n'),
     markdown({ base: markdownLanguage, addKeymap: false }),
+    livePreview(),
     history(),
     // Enter inserts a line break and nothing else: no list markers continued, no indentation.
     keymap.of([{ key: 'Enter', run: insertNewline, shift: insertNewline }]),

@@ -9,6 +9,7 @@
   --sel: #cfe0f3;
   --danger: #9b2c2c;
   --ui: 'Inter Variable', system-ui, sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   /* The book text; also given to every section's document (reader/book-styles.ts). */
   --book: 'Literata Variable', Georgia, serif;
   --book-size: 20px;
@@ -517,6 +518,56 @@ button:disabled {
 
 .editor .cm-line {
   padding: 0 4px;
+}
+
+/* The live preview (workspace/live-preview.ts): the note formatted, its Markdown text unchanged. */
+.editor .cm-preview-heading {
+  font-weight: 650;
+  line-height: 1.35;
+}
+
+.editor .cm-preview-h1 {
+  font-size: 1.6em;
+}
+
+.editor .cm-preview-h2 {
+  font-size: 1.4em;
+}
+
+.editor .cm-preview-h3 {
+  font-size: 1.25em;
+}
+
+.editor .cm-preview-h4 {
+  font-size: 1.15em;
+}
+
+.editor .cm-preview-h5 {
+  font-size: 1.07em;
+}
+
+.editor .cm-preview-h6 {
+  font-size: 1em;
+}
+
+.editor .cm-preview-strong {
+  font-weight: 700;
+}
+
+.editor .cm-preview-emphasis {
+  font-style: italic;
+}
+
+.editor .cm-preview-strikethrough {
+  text-decoration: line-through;
+}
+
+.editor .cm-preview-code {
+  padding: 0.1em 0.25em;
+  border-radius: 4px;
+  background: var(--panel);
+  font-family: var(--mono);
+  font-size: 0.88em;
 }
 
 .save-status {

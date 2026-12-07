@@ -328,3 +328,19 @@ Notes for next iterations:
 - Editor tests read text via `.cm-line`; long notes would be virtualized by CM (only viewport lines in the DOM) — keep test notes short.
 - Mod-/ (toggleComment -> <!-- -->), Mod-[ / Mod-] (indent) from defaultKeymap are active: explicit commands, they change the text only when pressed.
 - QA by hand: typing feel, IME (dead keys, ^ ´ on German keyboard, macOS accent popup), spell check is off as before, Windows Ctrl+Y redo, macOS Cmd+Shift+Z, paste from Word/browser, CRLF note from Windows Notepad.
+
+## #26 Live-Vorschau: Überschriften und Formatierung im Fließtext (2026-12-07) — done
+Why picked: foundation of the live preview (links, images, blocks reuse the concealing mechanism); more core than #24/#25/#27.
+Built:
+- deps (exact): @codemirror/language 6.13.1 (syntaxTree), @lezer/common 1.x (SyntaxNode type); both were already transitive.
+- workspace/live-preview.ts livePreview(): ViewPlugin, decorations rebuilt on doc/selection/focus/viewport/tree change, over view.viewport. Table shownElements: syntax node name -> ShowElement(element, preview, state). ElementPreview: style(from,to,class) (mark), styleLines(from,to,class) (line deco), conceal(from,to) (Decoration.replace, skipped while the reader writes in the element). "Writing in" = editor has focus AND a selection range touches one of the element's lines (whole element line span, so multi-line blocks reveal as a whole).
+- Shown: ATXHeading1-6 (line class cm-preview-heading cm-preview-hN; opening # + following spaces concealed, closing sequence + preceding spaces concealed), SetextHeading1/2 (text lines styled, underline stays visible: hiding it would leave an empty line), StrongEmphasis/Emphasis (EmphasisMark), Strikethrough (StrikethroughMark), InlineCode (CodeMark). Marks always hide whole element incl. marks in the styled span.
+- NoteEditor: livePreview() after markdown(). styles.css: --mono token, heading sizes 1.6/1.4/1.25/1.15/1.07/1em weight 650, strong 700, em italic, strike, code mono 0.88em on var(--panel).
+- Decision: marks show only while the editor has focus. Note opened from the tree (no focus) is fully formatted; otherwise line 1 (often `# Titel`) would always show its `#`. Playwright enables focus emulation for Electron, so view.hasFocus works in e2e.
+- e2e: shared note helpers moved to e2e/notes.ts (readBook, editor, linesInEditor, textInEditor, noteFile, ...), workspace.spec imports them. New e2e/live-preview.spec.ts (3: graded heading sizes + bold/italic/strike/code CSS; marks only on cursor line / selection lines, none without focus, file untouched; typed formatting char for char + editing `#` on cursor line). workspace.spec "interface font" test no longer compares editor text with typed Markdown (preview hides marks now), file check stays. Mutation-checked: without the focus gate the reveal test fails.
+- GLOSSARY: Live-Vorschau.
+- `npm run check` green: unit 173/173, e2e 51/51.
+Notes for next iterations:
+- Blocks/links/images: add entries to shownElements in live-preview.ts; ElementPreview probably needs concealWith(from,to,widget) for checkbox/hr/image. Replace decorations spanning line breaks are not allowed from a ViewPlugin (would need a StateField).
+- Escapes (`\*`) and HTML stay as source. Setext underline visible.
+- QA by hand: look of headings/code in Inter, cursor movement up/down across concealed lines (text shifts when marks appear), IME on a concealed line, clicking into formatted text puts cursor where expected.

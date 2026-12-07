@@ -73,6 +73,11 @@ Der Teil der Leseansicht rechts neben dem Buchtext, mit dem **Notizbaum** des **
 _Code_: `workspace`
 _Avoid_: Seitenleiste, Panel
 
+**Live-Vorschau**:
+Wie der Editor eine **Notiz** zeigt: formatiert, die Markdown-Zeichen nur in den Zeilen, in denen der Nutzer gerade schreibt (Cursor oder Auswahl, solange der Editor den Fokus hat). Sie ändert nur die Darstellung, nie den Text der Datei (ADR 0014).
+_Code_: `livePreview`
+_Avoid_: WYSIWYG, Vorschaumodus, Rendern
+
 **Fassungskennung**:
 Ein Hash über den Inhalt einer **Notiz**, wie er in ihrer Datei steht. Alexandria schreibt eine **Notiz** nur, wenn die Datei noch die Fassung hat, von der die Eingaben ausgingen; sonst ist es ein Konflikt, und der Nutzer entscheidet, welche Fassung gilt.
 _Code_: `NoteVersion`

@@ -1,83 +1,22 @@
-import { readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { rename, rm } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
-import { writeEpub, type TestEpub } from '../test-support/epub';
 import {
-  answerOpenDialogWith,
-  bookInLibrary,
-  launchApp,
-  launchWithNewLibrary,
-  removeTemporaryFolders,
-  temporaryFolder,
-  withEmptyClipboard,
-} from './support';
+  changeOutside,
+  createNote,
+  editor,
+  expectTextInEditor,
+  noteFile,
+  notePath,
+  noteTree,
+  openBook,
+  readBook,
+  readBookWithSavedNote,
+  saveStatus,
+  textInEditor,
+} from './notes';
+import { launchApp, removeTemporaryFolders, temporaryFolder, withEmptyClipboard } from './support';
 
 test.afterEach(removeTemporaryFolders);
-
-const verwandlung: TestEpub = {
-  identifier: 'urn:isbn:9783150099001',
-  title: 'Die Verwandlung',
-  creators: ['Franz Kafka'],
-  chapters: [{ title: 'Erstes Kapitel', paragraphs: ['Als Gregor Samsa eines Morgens …'] }],
-};
-
-/** Starts a fresh machine with a new library holding the book, and opens it for reading. */
-async function readBook(appDataPath: string, libraryPath: string) {
-  const { app, window } = await launchWithNewLibrary(appDataPath, libraryPath);
-  await answerOpenDialogWith(
-    app,
-    await writeEpub(await temporaryFolder(), 'buch.epub', verwandlung),
-  );
-  await window.getByRole('button', { name: 'Buch hinzufügen' }).click();
-  await openBook(window);
-  return { app, window };
-}
-
-async function openBook(window: Page): Promise<void> {
-  await bookInLibrary(window, 'Die Verwandlung').click();
-}
-
-function noteTree(window: Page) {
-  return window.getByRole('navigation', { name: 'Notizen' });
-}
-
-function editor(window: Page) {
-  // Exact: the name input of a new note, „Name der neuen Notiz“, must never pass for the editor.
-  return window.getByRole('textbox', { name: 'Notiz', exact: true });
-}
-
-/** The text the editor shows, line by line as the reader sees it. */
-async function textInEditor(window: Page): Promise<string> {
-  const lines = await editor(window).locator('.cm-line').allTextContents();
-  return lines.join('\n');
-}
-
-async function expectTextInEditor(window: Page, text: string): Promise<void> {
-  await expect.poll(() => textInEditor(window)).toBe(text);
-}
-
-function saveStatus(window: Page) {
-  return window.getByRole('status', { name: 'Speicherstand' });
-}
-
-async function createNote(window: Page, name: string): Promise<void> {
-  await window.getByRole('button', { name: 'Neue Notiz' }).click();
-  await window.getByRole('textbox', { name: 'Name der neuen Notiz' }).fill(name);
-  await window.getByRole('textbox', { name: 'Name der neuen Notiz' }).press('Enter');
-}
-
-function notePath(libraryPath: string, ...names: string[]): string {
-  return join(libraryPath, 'notes', 'Die Verwandlung', ...names);
-}
-
-function noteFile(libraryPath: string, ...names: string[]): Promise<string> {
-  return readFile(notePath(libraryPath, ...names), 'utf8');
-}
-
-/** Changes a note as another program or the sync client would. */
-function changeOutside(libraryPath: string, name: string, content: string): Promise<void> {
-  return writeFile(notePath(libraryPath, name), content);
-}
 
 function conflictDialog(window: Page) {
   return window.getByRole('dialog', { name: 'Notiz von außen geändert' });
@@ -86,16 +25,6 @@ function conflictDialog(window: Page) {
 /** Lets more than the saving delay of about a second pass. */
 function afterSavingDelay(window: Page): Promise<void> {
   return window.waitForTimeout(1500);
-}
-
-/** Reads a book with the note `Gedanken.md` open, saved with the given content. */
-async function readBookWithSavedNote(libraryPath: string, content: string) {
-  const reading = await readBook(await temporaryFolder(), libraryPath);
-  await createNote(reading.window, 'Gedanken');
-  await expect(editor(reading.window)).toBeFocused();
-  await editor(reading.window).fill(content);
-  await expect(saveStatus(reading.window)).toHaveText('gespeichert');
-  return reading;
 }
 
 test('a new note is named in the note tree, opens in the editor and is saved about a second after the last input', async () => {
@@ -130,7 +59,6 @@ test.describe('the editor', () => {
     await editor(window).pressSequentially(typed);
 
     await expect.poll(() => noteFile(libraryPath, 'Gedanken.md')).toBe(typed);
-    await expectTextInEditor(window, typed);
     await app.close();
   });
 
