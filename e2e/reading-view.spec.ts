@@ -1,7 +1,7 @@
-import { expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { writeEpub, type TestChapter, type TestEpub } from '../test-support/epub';
+import { expect, test, type Page } from '@playwright/test';
+import type { TestChapter, TestEpub } from '../test-support/epub';
 import {
-  answerOpenDialogWith,
+  addBook,
   bookInLibrary,
   launchApp,
   launchWithNewLibrary,
@@ -33,13 +33,6 @@ const verwandlung: TestEpub = {
     longChapter('Drittes Kapitel'),
   ],
 };
-
-async function addBook(app: ElectronApplication, window: Page, book: TestEpub): Promise<void> {
-  const bookFile = await writeEpub(await temporaryFolder(), 'buch.epub', book);
-  await answerOpenDialogWith(app, bookFile);
-  await window.getByRole('button', { name: 'Buch hinzufügen' }).click();
-  await expect(window.getByRole('list', { name: 'Bücher' })).toContainText(book.title ?? '');
-}
 
 async function openBook(window: Page, title: string): Promise<void> {
   await bookInLibrary(window, title).click();
@@ -247,8 +240,11 @@ test('“‹ Bibliothek” saves the reading progress at once, and the library v
   await expect(book).toContainText('0 %');
   await openBook(window, 'Die Verwandlung');
   await tableOfContents(window).getByRole('button', { name: 'Drittes Kapitel' }).click();
+  // The third of three equally long chapters starts at two thirds of the book.
+  await expect.poll(() => shownPercent(window)).toBeGreaterThanOrEqual(66);
+  const percentAtChapterStart = await shownPercent(window);
   await scrollBookText(window, 300);
-  await expect.poll(() => shownPercent(window)).toBeGreaterThan(70);
+  await expect.poll(() => shownPercent(window)).toBeGreaterThan(percentAtChapterStart);
   const percent = await shownPercent(window);
 
   await window.getByRole('button', { name: '‹ Bibliothek' }).click();

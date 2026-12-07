@@ -3,6 +3,7 @@ import { app, BrowserWindow, shell } from 'electron';
 import { noteFolderChangedChannel } from '../shared/api';
 import { createAppApi } from './app-api';
 import { saveBeforeClosing } from './closing';
+import { offerContextMenu } from './context-menu';
 import { systemDialogs } from './dialogs';
 import { serveApi } from './ipc';
 import { createLibrary, type Clock, type Library } from './library/library';
@@ -55,11 +56,13 @@ function createMainWindow(library: Library): BrowserWindow {
     if (quitting) app.quit();
   });
 
-  // The window only ever shows the app itself.
-  window.webContents.on('will-navigate', (event) => {
-    event.preventDefault();
+  // The window only ever shows the app itself, and its frames only the book's sections, which the
+  // app loads as `blob:` documents. Links from books go to the system's browser (openExternalLink).
+  window.webContents.on('will-frame-navigate', (event) => {
+    if (event.isMainFrame || !event.url.startsWith('blob:')) event.preventDefault();
   });
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  offerContextMenu(window);
 
   const devServerUrl = process.env.ELECTRON_RENDERER_URL;
   if (!app.isPackaged && devServerUrl) {
@@ -77,15 +80,16 @@ void app.whenReady().then(() => {
     clock: systemClock,
   });
   serveApi(
-    createAppApi(
-      library,
-      systemDialogs(() => mainWindow),
-      {
+    createAppApi(library, {
+      dialogs: systemDialogs(() => mainWindow),
+      // End-to-end tests replace `shell.openExternal` in the main process.
+      browser: { open: (url) => shell.openExternal(url) },
+      events: {
         noteFolderChanged: (change) => {
           mainWindow?.webContents.send(noteFolderChangedChannel, change);
         },
       },
-    ),
+    }),
   );
   installApplicationMenu();
   mainWindow = createMainWindow(library);

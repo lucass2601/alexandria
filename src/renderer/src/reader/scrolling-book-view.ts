@@ -23,6 +23,19 @@ export interface ReadingLocation {
   cfi: string;
 }
 
+/** What the view needs from the reading view around it. */
+export interface BookViewOptions {
+  /** A style sheet for every section's document, such as Alexandria's own design of the text. */
+  styleSheet: string;
+  /** Called whenever the location of the reader changes. */
+  onRelocate(location: ReadingLocation): void;
+  /**
+   * Called when the reader follows a link that leads out of the book, with the link's `href` as
+   * the book gives it, whatever its scheme. Links within the book the view follows itself.
+   */
+  onExternalLink(href: string): void;
+}
+
 /** A section of the book's reading order, shown in its own frame. */
 interface SectionFrame {
   /** Index of the section in `book.sections`. */
@@ -45,14 +58,17 @@ const unusedSizePerUnit = 1500;
 
 /**
  * Styles added to every section's document. The frame grows with its document, so the document
- * must neither scroll itself nor take its height from the frame.
+ * must neither scroll itself nor take its height from the frame. In a cascade layer, so that not
+ * even the book's own `!important` rules override them.
  */
-const sectionStyles = `
-html, body {
-  height: auto !important;
-  min-height: 0 !important;
-  max-height: none !important;
-  overflow: hidden !important;
+const frameFittingStyles = `
+@layer frame-fitting {
+  html, body {
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow: hidden !important;
+  }
 }
 `;
 
@@ -65,7 +81,7 @@ html, body {
  */
 export class ScrollingBookView {
   readonly #scroller: HTMLElement;
-  readonly #onRelocate: (location: ReadingLocation) => void;
+  readonly #options: BookViewOptions;
   readonly #column = document.createElement('div');
   readonly #frames: SectionFrame[] = [];
   readonly #tocProgress = new TOCProgress();
@@ -79,11 +95,10 @@ export class ScrollingBookView {
 
   /**
    * @param scroller The scroll container the book text is placed in. It must have no other content.
-   * @param onRelocate Called whenever the location of the reader changes.
    */
-  constructor(scroller: HTMLElement, onRelocate: (location: ReadingLocation) => void) {
+  constructor(scroller: HTMLElement, options: BookViewOptions) {
     this.#scroller = scroller;
-    this.#onRelocate = onRelocate;
+    this.#options = options;
     this.#column.className = 'book-column';
   }
 
@@ -134,7 +149,11 @@ export class ScrollingBookView {
     return toc.map(tocEntry);
   }
 
-  /** Scrolls so that the target of a table of contents entry is at the top of the reading area. */
+  /**
+   * Scrolls so that the target of a table of contents entry is at the top of the reading area.
+   *
+   * @param href A path in the book with an optional fragment, as table of contents entries give it.
+   */
   goTo(href: string): void {
     const destination = this.#book?.resolveHref(href);
     if (!destination) return;
@@ -183,21 +202,26 @@ export class ScrollingBookView {
     return this.#destroyed;
   }
 
-  /** Waits for a frame's document, then styles it and fits the frame to it. */
+  /**
+   * Waits for a frame's document, then styles it and fits the frame to it, once the fonts it
+   * uses are loaded.
+   */
   async #prepare(frame: SectionFrame): Promise<void> {
     await new Promise((resolve) => {
       frame.iframe.addEventListener('load', resolve, { once: true });
     });
     const doc = frame.iframe.contentDocument;
     if (!doc || this.#wasDestroyed()) return;
-    const style = doc.createElement('style');
-    style.textContent = sectionStyles;
-    (doc.querySelector('head') ?? doc.documentElement).append(style);
-    // Links are handled by their own feature; until then, a click must not replace the section.
+    appendStyleSheet(doc, frameFittingStyles);
+    appendStyleSheet(doc, this.#options.styleSheet);
     doc.addEventListener('click', (event) => {
-      if (isInsideLink(event.target)) event.preventDefault();
+      const href = linkTarget(event.target);
+      if (href === undefined) return;
+      // The section never leaves its frame: the view follows the link itself.
+      event.preventDefault();
+      this.#followLink(frame, href);
     });
-    // Images and fonts that load later change the height of the document.
+    // Images that load later change the height of the document.
     doc.addEventListener(
       'load',
       () => {
@@ -205,10 +229,22 @@ export class ScrollingBookView {
       },
       true,
     );
-    void doc.fonts.ready.then(() => {
-      this.#fit(frame);
-    });
+    // Laying out the document starts loading the fonts it uses; they change its height.
     this.#fit(frame);
+    await doc.fonts.ready;
+    this.#fit(frame);
+  }
+
+  /** Follows a link in a section's document: within the book, or out of it. */
+  #followLink(frame: SectionFrame, href: string): void {
+    const book = this.#book;
+    if (!book) return;
+    if (book.isExternal(href)) {
+      this.#options.onExternalLink(href);
+      return;
+    }
+    const section = book.sections[frame.index];
+    if (section) this.goTo(section.resolveHref(href));
   }
 
   #fit(frame: SectionFrame): void {
@@ -241,7 +277,7 @@ export class ScrollingBookView {
 
   #report(): void {
     const location = this.#currentLocation();
-    if (location) this.#onRelocate(location);
+    if (location) this.#options.onRelocate(location);
   }
 
   #currentLocation(): ReadingLocation | undefined {
@@ -304,11 +340,24 @@ function topOfRange(range: Range): number {
   return element?.getBoundingClientRect().top ?? 0;
 }
 
-/** Whether an event target is a link or inside one. Works across frames, unlike `instanceof`. */
-function isInsideLink(target: EventTarget | null): boolean {
+function appendStyleSheet(doc: Document, css: string): void {
+  const style = doc.createElement('style');
+  style.textContent = css;
+  (doc.querySelector('head') ?? doc.documentElement).append(style);
+}
+
+const xlinkNamespace = 'http://www.w3.org/1999/xlink';
+
+/**
+ * The `href` of the link an event target is or lies in, as the book gives it; `undefined` if it is
+ * in no link. Works across frames, unlike `instanceof`, and for SVG links with `xlink:href`.
+ */
+function linkTarget(target: EventTarget | null): string | undefined {
   const node = target as Node | null;
   const element = node?.nodeType === Node.ELEMENT_NODE ? (node as Element) : node?.parentElement;
-  return element?.closest('a[href]') != null;
+  const link = element?.closest('a');
+  if (!link) return undefined;
+  return link.getAttribute('href') ?? link.getAttributeNS(xlinkNamespace, 'href') ?? undefined;
 }
 
 function tocEntry(item: TocItem): TocEntry {

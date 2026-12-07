@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { BookSummary, OpenedBook } from '../../../shared/api';
+import { bookStyleSheet } from '../reader/book-styles';
 import {
   ScrollingBookView,
   type ReadingLocation,
@@ -38,14 +39,21 @@ export function ReadingView({ book, opened, onBackToLibrary, onFailure }: Props)
     const { bookId } = book;
     const { content, readingProgress } = opened;
     let savedCfi = readingProgress?.cfi;
-    const view = new ScrollingBookView(bookText, (next) => {
-      setLocation(next);
-      if (next.cfi === savedCfi) return;
-      savedCfi = next.cfi;
-      // The library decides how often it really writes.
-      window.alexandria
-        .saveReadingProgress(bookId, { cfi: next.cfi, percent: next.fraction * 100 })
-        .catch(onFailure);
+    const view = new ScrollingBookView(bookText, {
+      styleSheet: bookStyleSheet(),
+      onRelocate: (next) => {
+        setLocation(next);
+        if (next.cfi === savedCfi) return;
+        savedCfi = next.cfi;
+        // The library decides how often it really writes.
+        window.alexandria
+          .saveReadingProgress(bookId, { cfi: next.cfi, percent: next.fraction * 100 })
+          .catch(onFailure);
+      },
+      onExternalLink: (href) => {
+        // The main process decides which links the system's browser gets.
+        window.alexandria.openExternalLink(href).catch(onFailure);
+      },
     });
     viewRef.current = view;
     view.open(content, readingProgress?.cfi).then(

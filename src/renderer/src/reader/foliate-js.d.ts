@@ -24,6 +24,11 @@ declare module 'foliate-js/epub.js' {
     size: number;
     /** EPUB CFI of the section's item in the spine; places in the section build on it. */
     cfi?: string;
+    /**
+     * The path in the book a link in the section's document leads to, with its fragment, e.g.
+     * `OEBPS/notes.xhtml#note-1` for `notes.xhtml#note-1`. Give it the link's `href` attribute.
+     */
+    resolveHref(href: string): string;
   }
 
   export interface TocItem {
@@ -59,7 +64,10 @@ declare module 'foliate-js/epub.js' {
     toc?: TocItem[];
     /** Sends a `load` event with {@link ResourceLoad} details before loading a resource. */
     transformTarget: EventTarget;
+    /** Where a path in the book leads, as given by {@link Section.resolveHref}. */
     resolveHref(href: string): Destination | null;
+    /** Whether a link's `href` leads out of the book: it names a scheme (other than `blob:`). */
+    isExternal(href: string): boolean;
     /** Where an EPUB CFI leads. `index` is -1 if the book has no such section. */
     resolveCFI(cfi: string): { index: number; anchor(doc: Document): Range };
     splitTOCHref(href: string | null): string[];

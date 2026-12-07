@@ -9,6 +9,7 @@ import {
   type ElectronApplication,
   type Page,
 } from '@playwright/test';
+import { writeEpub, type TestEpub } from '../test-support/epub';
 
 const temporaryFolders: string[] = [];
 
@@ -51,6 +52,18 @@ export async function launchWithNewLibrary(
   await window.getByRole('button', { name: 'Neue Bibliothek anlegen' }).click();
   await expect(libraryHeading(window)).toBeVisible();
   return { app, window };
+}
+
+/** Adds a book through „Buch hinzufügen“, as the reader would, and waits until it is listed. */
+export async function addBook(
+  app: ElectronApplication,
+  window: Page,
+  book: TestEpub,
+): Promise<void> {
+  const bookFile = await writeEpub(await temporaryFolder(), 'buch.epub', book);
+  await answerOpenDialogWith(app, bookFile);
+  await window.getByRole('button', { name: 'Buch hinzufügen' }).click();
+  await expect(window.getByRole('list', { name: 'Bücher' })).toContainText(book.title ?? '');
 }
 
 export function libraryHeading(window: Page) {

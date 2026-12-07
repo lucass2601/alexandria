@@ -9,6 +9,12 @@
   --sel: #cfe0f3;
   --danger: #9b2c2c;
   --ui: 'Inter Variable', system-ui, sans-serif;
+  /* The book text; also given to every section's document (reader/book-styles.ts). */
+  --book: 'Literata Variable', Georgia, serif;
+  --book-size: 20px;
+  --book-leading: 1.5;
+  /* The line length of the book text. */
+  --measure: 34em;
 }
 
 *,
@@ -256,6 +262,7 @@ button:disabled {
 
 .rail-title {
   margin: 12px 6px 2px;
+  font-family: var(--book);
   font-size: 15px;
   font-weight: 600;
 }
@@ -319,9 +326,10 @@ button:disabled {
 .book-column {
   display: flex;
   flex-direction: column;
-  gap: 3em;
-  max-width: 42.5rem;
+  gap: 2.4em;
+  max-width: var(--measure);
   margin: 0 auto;
+  font-size: var(--book-size);
 }
 
 .book-column iframe {

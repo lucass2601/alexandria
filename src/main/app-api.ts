@@ -11,16 +11,34 @@ export interface SystemDialogs {
   chooseBookFile(): Promise<string | undefined>;
 }
 
+/** The programs the system opens links with: the browser, the mail program. */
+export interface SystemBrowser {
+  /** Opens a URL in the program the system uses for its scheme. */
+  open(url: string): Promise<void>;
+}
+
 /** What the main process tells the renderer beside the answers to its calls. */
 export interface RendererEvents {
   noteFolderChanged(change: NoteFolderChange): void;
 }
 
-/** The API the renderer sees: the library module plus the system dialogs it needs. */
+/** What the app API uses beside the library module. */
+export interface AppApiSystem {
+  dialogs: SystemDialogs;
+  browser: SystemBrowser;
+  events: RendererEvents;
+}
+
+/**
+ * The schemes of links from books that the system may open. Anything else, such as files,
+ * scripts or the schemes of other apps, never leaves Alexandria.
+ */
+const schemesOpenedOutside = new Set(['http:', 'https:', 'mailto:']);
+
+/** The API the renderer sees: the library module plus what it needs of the system. */
 export function createAppApi(
   library: Library,
-  dialogs: SystemDialogs,
-  events: RendererEvents,
+  { dialogs, browser, events }: AppApiSystem,
 ): AlexandriaApi {
   // The window watches one note folder at a time: that of the book it shows.
   let stopWatching: (() => void) | undefined;
@@ -93,5 +111,15 @@ export function createAppApi(
         stopWatchingNow();
         return Promise.resolve();
       }),
+
+    async openExternalLink(href) {
+      let url: URL;
+      try {
+        url = new URL(href);
+      } catch {
+        return; // Not a URL at all.
+      }
+      if (schemesOpenedOutside.has(url.protocol)) await browser.open(url.href);
+    },
   };
 }

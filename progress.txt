@@ -183,3 +183,53 @@ QA by hand: "Alles löschen" with real shell.trashItem (Windows/macOS trash, fol
 - note-folder-watch.test.ts was flaky on macOS under parallel load (also on unchanged main, 3/6–7/8 runs): FSEvents starts in the background, changes right after a watch starts are never reported. Tests now wait until the watch reports a probe change (untilWatchReports). 0/10 failures after.
 - App impact (not fixed, QA/later): on macOS a change outside in the first moments after opening a book can go unreported until the next change.
 - #20 committed, pushed, closed.
+
+## #12 Leseansicht: Gestaltung, Bilder und Links (2026-12-07) — implemented, NOT committed (e2e cannot run in this session's sandbox)
+
+Why picked: most unknowns of the open tickets (fonts in blob: frames, links across section frames, overriding book CSS).
+
+Built (working tree on main, uncommitted):
+- Literata via @fontsource-variable/literata 5.3.1 (opsz + opsz-italic imported in main.tsx; OFL). Tokens in styles.css: --book, --book-size 20px, --book-leading 1.5, --measure 34em (.book-column uses them; rail title in Literata like prototype).
+- src/renderer/src/reader/book-styles.ts bookStyleSheet(): copies Literata @font-face rules from document.styleSheets with absolute URLs (blob: docs can't resolve relative ones) + reads tokens via getComputedStyle; overrides in `@layer alexandria` with !important (layered important beats any unlayered important of the book): font-family/color/line-height/background for all, font-size inherit except h1–h6/sub/sup/small/code; headings 1.5/1.3/1.15/1em, weight 600, lh 1.3; links --acc; img max-width 100%/height auto. Indents, margins, alignment, em/strong kept.
+- ScrollingBookView(scroller, { styleSheet, onRelocate, onExternalLink }). Frame-fitting styles now in `@layer frame-fitting`. #prepare awaits doc.fonts.ready after first fit (restore happens with final heights). Click on `a` (href or xlink:href) -> preventDefault always; book.isExternal(href) -> onExternalLink, else section.resolveHref(href) -> goTo. foliate-js.d.ts: Section.resolveHref, EPUB.isExternal.
+- API openExternalLink(href): app-api allows only http:, https:, mailto: (new URL; invalid -> ignored) -> SystemBrowser.open = shell.openExternal. createAppApi(library, { dialogs, browser, events }) (was positional).
+- main/index.ts: will-navigate replaced by will-frame-navigate: main frame always prevented, subframes only blob:. main/context-menu.ts offerContextMenu(window): selection -> „Kopieren“; editable -> Ausschneiden/Kopieren/Einfügen/Alles auswählen (webContents.copy() etc.).
+- test-support/epub.ts: TestEpub.resources (href, mediaType, content), TestChapter.head/body (raw XHTML), exported chapterFileName. e2e/support.ts addBook (moved from reading-view.spec).
+- e2e/book-text.spec.ts (7 tests: design override + Literata loaded + no http requests; PNG + SVG images; internal links same/other chapter; external links recorded via replaced shell.openExternal, file:/javascript: ignored; main window navigation blocked; copy via ControlOrMeta+C; copy via context menu with Menu.prototype.popup replaced). WRITTEN BUT NEVER RUN.
+- ADR 0013 (eigene Gestaltung, @layer, Fontsource, CSP).
+
+Verified here: typecheck, lint, unit tests 96/96 green.
+
+BLOCKER (environment): this session's sandbox does not exempt `npm run test:e2e` (loop/sandbox.json excludedCommands not in effect; dangerouslyDisableSandbox disabled). Electron fails: sandbox_extension_issue_file_to_process + bootstrap_check_in MachPortRendezvousServer Permission denied. All e2e fail at launch, incl. first-start.
+
+Next: run `npm run check` where Electron can start (loop with loop/sandbox.json, or by hand). Fix what the new spec finds, then commit "Give the book text Alexandria's own design, show images and follow links", push, closing comment on #12, close.
+Most likely to need fixes when first run (unverified assumptions):
+- Literata in frames: font URLs file:///…/assets/*.woff2 from blob:file docs under CSP font-src 'self' (if blocked: check CSP/CORS for file: fonts; fallback data: URLs).
+- Copy tests: focus must be in the book frame (test clicks the text first); macOS Cmd+C via Playwright.
+- Context menu test relies on Playwright right-click raising webContents 'context-menu' and on Menu.prototype.popup being replaceable.
+- Existing reading-view e2e percentages/positions with 20px Literata instead of 16px default.
+Open points for QA: links into non-linear spine items do nothing (non-linear sections are not shown, decision from #11); hyphens:auto only hyphenates where Chromium has dictionaries (macOS yes, Windows likely not); real EPUBs with heavy CSS.
+
+## #12 second attempt (2026-12-07) — still blocked, nothing committed
+- Re-probed: typecheck + lint + unit 96/96 green. `npm run test:e2e` still runs inside the Seatbelt sandbox: Electron cannot launch (SIGTRAP, kill EPERM), all e2e fail incl. first-start. book-text.spec.ts still never run.
+- Did not start another ticket (would pile on uncommitted #12). Needs the loop started with loop/sandbox.json (e2e excluded from sandbox) or a human running `npm run check`; then see "Next" under first #12 entry.
+
+## #12 third attempt (2026-12-07) — still blocked, nothing committed
+- `npm run test:e2e` and `npm run check` both still sandboxed in this session: Electron launch fails (bootstrap_check_in MachPortRendezvousServer Permission denied, SIGTRAP), 30/30 e2e fail incl. untouched first-start. typecheck + lint + unit 96/96 green.
+- No other ticket started (all need e2e green before commit). Session must be started with loop/sandbox.json in effect (or a human runs `npm run check`); then continue with "Next" under the first #12 entry.
+
+## #12 fourth attempt (2026-12-07) — still blocked, nothing committed
+- Re-probed: typecheck + lint + unit 96/96 green. `npm run test:e2e` still sandboxed: Electron launch fails (SIGTRAP, kill EPERM), all e2e fail incl. untouched first-start. No code changed, no other ticket started.
+- Needs the loop started with loop/sandbox.json in effect, or a human running `npm run check`; then "Next" under the first #12 entry.
+
+## Loop sandbox on macOS, second fix (2026-12-07)
+- Cause of the #12 "blocked" iterations: excludedCommands only matches the bare command. Iterations ran `npm run test:e2e 2>&1 | tail -80`: pipe or `> file` keeps a command in the sandbox (probed: `2>&1` alone and args with a `cmd *` pattern escape, a pipe never does). WSL never noticed: Electron starts inside the Linux sandbox.
+- loop/sandbox.json: `npm run test:e2e *` added (excludedCommands + permissions.allow), so `npm run test:e2e -- e2e/x.spec.ts` works. loop/prompt.md: call checks bare, no pipe/redirection/cd; first suspect the call if e2e fails at launch. afk.sh comment.
+- Verified with `claude --settings loop/sandbox.json -p`: `npm run test:e2e` and `npm run test:e2e -- e2e/first-start.spec.ts` run outside the sandbox.
+
+## #12 finished (2026-12-07)
+- First e2e run of book-text.spec.ts: 5/7 green. Fixes, all test-side (app behaved correctly):
+  - Design test: Playwright 'request' also reports requests the CSP blocks. Now records finished/failed internet requests and expects only `csp https://fonts.example.org/…`.
+  - Navigation test: after a prevented main-frame navigation, Playwright waits forever for it to finish (all locators hang). Test reads URL, isLoading and h1 through app.browserWindow(window) in the main process. Checked: fails without the main-frame guard.
+  - reading-view "‹ Bibliothek" test: fixed >70 % threshold broke with 20px Literata (exactly 70). Now: >= 66 after jumping to chapter 3, then greater than that after scrolling.
+- `npm run check` green: typecheck, lint, unit 96/96, e2e 30/30. Committed, pushed, #12 closed.

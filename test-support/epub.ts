@@ -15,6 +15,16 @@ export interface TestEpub {
   text?: string;
   /** The chapters, each in its own file and listed in the table of contents. */
   chapters?: TestChapter[];
+  /** Further files of the book, such as images and style sheets, listed in the manifest. */
+  resources?: TestResource[];
+}
+
+/** A file of the book that is not a chapter. */
+export interface TestResource {
+  /** Path inside the package folder, as chapters refer to it (e.g. `images/map.png`). */
+  href: string;
+  mediaType: string;
+  content: string | Uint8Array;
 }
 
 export interface TestChapter {
@@ -23,6 +33,10 @@ export interface TestChapter {
   paragraphs: string[];
   /** JavaScript placed in the chapter as an inline script. */
   script?: string;
+  /** XHTML placed in the chapter's head, e.g. a link to a style sheet. */
+  head?: string;
+  /** XHTML placed in the chapter's body after the paragraphs, e.g. images or links. */
+  body?: string;
 }
 
 /** Builds an EPUB 3 file in memory. */
@@ -40,6 +54,12 @@ export function buildEpub(book: TestEpub): Uint8Array {
       chapters.map((chapter, index) => [
         `OEBPS/${chapterFileName(index)}`,
         strToU8(chapterXhtml(chapter)),
+      ]),
+    ),
+    ...Object.fromEntries(
+      (book.resources ?? []).map(({ href, content }) => [
+        `OEBPS/${href}`,
+        typeof content === 'string' ? strToU8(content) : content,
       ]),
     ),
   });
@@ -60,12 +80,13 @@ const containerXml = `<?xml version="1.0" encoding="UTF-8"?>
 </container>
 `;
 
-function chapterFileName(index: number): string {
+/** The file name of a chapter in the package folder, for links between chapters. */
+export function chapterFileName(index: number): string {
   return `chapter-${String(index + 1)}.xhtml`;
 }
 
 function packageXml(
-  { identifier, otherIdentifiers = [], title, creators = [] }: TestEpub,
+  { identifier, otherIdentifiers = [], title, creators = [], resources = [] }: TestEpub,
   chapters: TestChapter[],
 ): string {
   const metadata = [
@@ -91,6 +112,12 @@ function packageXml(
         return `<item id="chapter-${String(index + 1)}" href="${chapterFileName(index)}" media-type="application/xhtml+xml"${properties}/>`;
       })
       .join('\n    ')}
+    ${resources
+      .map(
+        ({ href, mediaType }, index) =>
+          `<item id="resource-${String(index + 1)}" href="${escapeXml(href)}" media-type="${mediaType}"/>`,
+      )
+      .join('\n    ')}
   </manifest>
   <spine>
     ${chapters.map((_, index) => `<itemref idref="chapter-${String(index + 1)}"/>`).join('\n    ')}
@@ -114,14 +141,15 @@ function navXhtml(chapters: TestChapter[]): string {
 `;
 }
 
-function chapterXhtml({ title, paragraphs, script }: TestChapter): string {
+function chapterXhtml({ title, paragraphs, script, head = '', body = '' }: TestChapter): string {
   const scriptElement = script === undefined ? '' : `<script><![CDATA[${script}]]></script>`;
   return `<?xml version="1.0" encoding="UTF-8"?>
-<html xmlns="http://www.w3.org/1999/xhtml">
-  <head><title>${escapeXml(title)}</title></head>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <head><title>${escapeXml(title)}</title>${head}</head>
   <body>
     <h1>${escapeXml(title)}</h1>
     ${paragraphs.map((paragraph) => `<p>${escapeXml(paragraph)}</p>`).join('\n    ')}
+    ${body}
     ${scriptElement}
   </body>
 </html>
