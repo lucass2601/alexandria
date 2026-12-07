@@ -83,6 +83,11 @@ Ein Hash über den Inhalt einer **Notiz**, wie er in ihrer Datei steht. Alexandr
 _Code_: `NoteVersion`
 _Avoid_: Revision, Prüfsumme, Fingerabdruck
 
+**Speicherzustand**:
+Wie weit die Eingaben in der offenen **Notiz** auf der Platte sind: _gespeichert_, _ungespeichert_ (Eingaben ausstehend, gespeichert etwa eine Sekunde nach der letzten Eingabe), _Speichern fehlgeschlagen_ (Eingaben ausstehend, der letzte Versuch ist gescheitert; Alexandria versucht es von selbst wieder), _Konflikt_ (siehe **Fassungskennung**) oder _entfernt_ (die Datei wurde außerhalb gelöscht oder verschoben). Der Kopf des Editors zeigt ihn immer an.
+_Code_: `EditorContent['status']`
+_Avoid_: Dirty-Flag, Sync-Status
+
 **Textreferenz** _(noch nicht konzipiert, nach dem MVP)_:
 Ein Verweis aus einer **Notiz** auf genau eine Stelle in einem **Buch**.
 _Code_: `textReference`

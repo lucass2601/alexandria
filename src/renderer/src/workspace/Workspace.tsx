@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { NotePath, NoteTreeCreation, NoteTreeEntry } from '../../../shared/api';
 import { noteImageUrl } from '../../../shared/note-images';
 import { ConflictDialog } from './ConflictDialog';
@@ -6,7 +6,7 @@ import type { ImageDisplay } from './live-preview';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
 import { linkTargetOf } from './note-links';
 import { NoteTree, type NewEntryKind } from './NoteTree';
-import { useOpenNote } from './use-open-note';
+import { useOpenNote, type OpenNote } from './use-open-note';
 
 interface Props {
   bookId: string;
@@ -157,6 +157,7 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
       <NoteTree
         entries={tree}
         openNote={note?.path}
+        openNoteUnsaved={note?.status === 'unsaved' || note?.status === 'saveFailed'}
         selectedFolder={selectedFolder}
         collapsedFolders={collapsedFolders}
         newEntry={newEntry}
@@ -181,7 +182,10 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
           </>
         ) : (
           <>
-            <p className="note-name small mute">{note.path}</p>
+            <div className="note-head">
+              <p className="note-name small mute">{note.path}</p>
+              <SaveStatus status={note.status} />
+            </div>
             <NoteEditor
               key={note.path}
               ref={editorRef}
@@ -189,9 +193,6 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
               showImage={showImage}
               onChange={edit}
             />
-            <p className="save-status small mute" role="status" aria-label="Speicherstand">
-              {note.status === 'saved' ? 'gespeichert' : ''}
-            </p>
             {note.status === 'conflict' && (
               <ConflictDialog
                 noteName={nameOf(note.path)}
@@ -205,6 +206,33 @@ export function Workspace({ bookId, lastOpenNote, onFailure }: Props) {
     </section>
   );
 }
+
+/**
+ * Whether the reader's input is on disk, beside the name of the open note. Never empty: the reader
+ * always knows.
+ */
+function SaveStatus({ status }: { status: OpenNote['status'] }) {
+  const { symbol, text } = saveStatusShown[status];
+  return (
+    <p className={`save-status small ${status}`} role="status" aria-label="Speicherstand">
+      {symbol} {text}
+    </p>
+  );
+}
+
+const saveStatusShown: Record<OpenNote['status'], { symbol: ReactNode; text: string }> = {
+  saved: { symbol: <span aria-hidden="true">✓</span>, text: 'Gespeichert' },
+  unsaved: {
+    symbol: (
+      <span className="unsaved-dot" aria-hidden="true">
+        ●
+      </span>
+    ),
+    text: 'Ungespeichert',
+  },
+  saveFailed: { symbol: <span aria-hidden="true">⚠</span>, text: 'Nicht gespeichert' },
+  conflict: { symbol: <span aria-hidden="true">⚠</span>, text: 'Konflikt' },
+};
 
 /**
  * How the note shows an image it embeds: from its note folder only, never from the web (ADR 0001).

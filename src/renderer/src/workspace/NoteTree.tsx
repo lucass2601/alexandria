@@ -8,6 +8,8 @@ interface Props {
   entries: NoteTreeEntry[];
   /** The note open in the editor. */
   openNote: NotePath | undefined;
+  /** Whether the open note has input not saved yet; it shows a dot then, like a tab in VS Code. */
+  openNoteUnsaved: boolean;
   /** Where new entries are created; `''` is the note folder itself. */
   selectedFolder: NotePath;
   collapsedFolders: ReadonlySet<NotePath>;
@@ -103,6 +105,12 @@ function NoteTreeList(props: Props & { folder: NotePath }) {
               }}
             >
               {withoutNoteExtension(entry.name)}
+              {entry.path === openNote && props.openNoteUnsaved && (
+                // Aria-hidden: the editor head tells the same in words.
+                <span className="unsaved-dot" aria-hidden="true">
+                  ●
+                </span>
+              )}
             </button>
           </li>
         ),

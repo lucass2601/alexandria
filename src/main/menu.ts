@@ -1,11 +1,23 @@
 import { Menu, type MenuItemConstructorOptions } from 'electron';
 
+/** What the menu asks the app to do. */
+export interface MenuActions {
+  /** The reader wants the open note saved at once. */
+  save: () => void;
+}
+
 /**
  * A German application menu. Electron's default menu is English. The edit menu also makes
- * copy and paste work on macOS, where those shortcuts only work through the menu.
+ * copy and paste work on macOS, where those shortcuts only work through the menu; likewise
+ * „Speichern“ makes Cmd+S work there.
  */
-export function installApplicationMenu(): void {
+export function installApplicationMenu(actions: MenuActions): void {
   const isMac = process.platform === 'darwin';
+  const save: MenuItemConstructorOptions = {
+    label: 'Speichern',
+    accelerator: 'CmdOrCtrl+S',
+    click: actions.save,
+  };
   const template: MenuItemConstructorOptions[] = [
     ...(isMac
       ? [
@@ -21,11 +33,13 @@ export function installApplicationMenu(): void {
               { role: 'quit', label: 'Alexandria beenden' },
             ],
           } satisfies MenuItemConstructorOptions,
+          // „Ablage“ is the German name of the file menu on macOS.
+          { label: 'Ablage', submenu: [save] } satisfies MenuItemConstructorOptions,
         ]
       : [
           {
             label: 'Datei',
-            submenu: [{ role: 'quit', label: 'Beenden' }],
+            submenu: [save, { type: 'separator' }, { role: 'quit', label: 'Beenden' }],
           } satisfies MenuItemConstructorOptions,
         ]),
     {

@@ -5,6 +5,7 @@ import {
   closeRequestedChannel,
   noteFolderChangedChannel,
   readyToCloseChannel,
+  saveRequestedChannel,
   type AlexandriaApi,
   type AlexandriaEvents,
   type NoteFolderChange,
@@ -43,6 +44,16 @@ const events: AlexandriaEvents = {
     ipcRenderer.on(noteFolderChangedChannel, onChange);
     return () => {
       ipcRenderer.removeListener(noteFolderChangedChannel, onChange);
+    };
+  },
+
+  onSaveRequested(listener) {
+    function onRequest() {
+      listener();
+    }
+    ipcRenderer.on(saveRequestedChannel, onRequest);
+    return () => {
+      ipcRenderer.removeListener(saveRequestedChannel, onRequest);
     };
   },
 };

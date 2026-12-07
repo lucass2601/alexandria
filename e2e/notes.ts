@@ -40,7 +40,9 @@ export async function readBookWithSavedNote(libraryPath: string, content: string
   await createNote(reading.window, 'Gedanken');
   await expect(editor(reading.window)).toBeFocused();
   await editor(reading.window).fill(content);
-  await expect(saveStatus(reading.window)).toHaveText('gespeichert');
+  // A new note shows „✓ Gespeichert“ already: the file tells when the content is saved.
+  await expect.poll(() => noteFile(libraryPath, 'Gedanken.md')).toBe(content);
+  await expect(saveStatus(reading.window)).toHaveText('✓ Gespeichert');
   return reading;
 }
 

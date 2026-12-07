@@ -3,6 +3,8 @@ import type { NoteFolderChange, NotePath, NoteSaving, NoteVersion } from '../../
 
 /** How long after the reader's last input the note is saved. */
 const savingDelayMilliseconds = 1000;
+/** How long after a failed save Alexandria tries again by itself. */
+const retryDelayMilliseconds = 5000;
 
 /** What the editor shows. */
 export type EditorContent =
@@ -10,6 +12,12 @@ export type EditorContent =
   | { status: 'saved'; path: NotePath; content: string; version: NoteVersion }
   /** A note with input not saved yet; saved about a second after the last input. */
   | { status: 'unsaved'; path: NotePath; content: string; version: NoteVersion }
+  /**
+   * A note with input not saved yet whose last save failed, e.g. because its folder is
+   * read-only. Tried again about 5 seconds later, about a second after the next input, and at
+   * once when the reader asks to save.
+   */
+  | { status: 'saveFailed'; path: NotePath; content: string; version: NoteVersion }
   /**
    * The note was changed outside Alexandria while the reader had unsaved input. Nothing is saved
    * until the reader chooses a version. `fileContent` and `version` are the file's.
@@ -28,6 +36,12 @@ export type EditorContent =
    */
   | { status: 'removed'; content: string };
 
+/** A note open in the editor, with how far the reader's input is saved. */
+export type OpenNote = Exclude<EditorContent, { status: 'removed' }>;
+
+/** A note open in the editor whose input is still to be saved. */
+type PendingInput = Extract<EditorContent, { status: 'unsaved' | 'saveFailed' }>;
+
 /** What the editor can do with the open note. */
 export interface OpenNoteControls {
   /** What the editor shows; `undefined` while no note is open. */
@@ -44,40 +58,55 @@ export interface OpenNoteControls {
 
 /**
  * The note open in the editor of a book. The reader never has to save: what they type is saved
- * about a second after the last input, and at once when they open another note, leave the
- * reading view or close the app. A change made outside Alexandria shows at once, and is never
- * overwritten silently.
+ * about a second after the last input, and at once when they ask for it („Speichern“, Strg/Cmd+S),
+ * open another note, leave the reading view or close the app. A failed save is tried again until
+ * it works. A change made outside Alexandria shows at once, and is never overwritten silently.
  */
 export function useOpenNote(bookId: string, onFailure: (error: unknown) => void): OpenNoteControls {
   const [shown, setShown] = useState<EditorContent>();
   // The same as `shown`, but kept outside of React state, so that saving on leaving or closing
   // sees the latest input.
   const current = useRef<EditorContent>(undefined);
+  // The next save: about a second after the last input, or the next try after a failed save.
   const savingTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   // One save after the other, so that an older content never overwrites a newer one.
   const saving = useRef(Promise.resolve());
+  // The editor went: no more tries by itself.
+  const gone = useRef(false);
 
   const show = useCallback((next: EditorContent | undefined) => {
     current.current = next;
     setShown(next);
   }, []);
 
-  const saveNow = useCallback((): Promise<void> => {
+  const saveLater = useCallback((save: () => void, delayMilliseconds: number) => {
     clearTimeout(savingTimer.current);
-    saving.current = saving.current
-      .then(async () => {
+    if (!gone.current) savingTimer.current = setTimeout(save, delayMilliseconds);
+  }, []);
+
+  const saveNow = useCallback((): Promise<void> => {
+    function trySaving(): Promise<void> {
+      clearTimeout(savingTimer.current);
+      saving.current = saving.current.then(async () => {
         const toSave = current.current;
-        if (toSave?.status !== 'unsaved') return;
+        if (!hasPendingInput(toSave)) return;
         const { path, content, version } = toSave;
-        const result = await window.alexandria.saveNote(bookId, path, content, version);
+        let result: NoteSaving;
+        try {
+          result = await window.alexandria.saveNote(bookId, path, content, version);
+        } catch (error) {
+          // The editor head tells the reader; the details are for whoever looks into it.
+          console.error('Saving the note failed:', error);
+          show(afterFailedSaving(current.current, path));
+          saveLater(() => void trySaving(), retryDelayMilliseconds);
+          return;
+        }
         show(afterSaving(current.current, path, content, result));
-      })
-      .catch((error: unknown) => {
-        // The note stays unsaved: tried again with the next input, or when leaving.
-        onFailure(error);
       });
-    return saving.current;
-  }, [bookId, onFailure, show]);
+      return saving.current;
+    }
+    return trySaving();
+  }, [bookId, show, saveLater]);
 
   const open = useCallback(
     async (path: NotePath) => {
@@ -99,12 +128,12 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
   const edit = useCallback(
     (content: string) => {
       const now = current.current;
-      if (now?.status !== 'saved' && now?.status !== 'unsaved') return;
-      show({ ...now, status: 'unsaved', content });
-      clearTimeout(savingTimer.current);
-      savingTimer.current = setTimeout(() => void saveNow(), savingDelayMilliseconds);
+      if (now?.status !== 'saved' && !hasPendingInput(now)) return;
+      // After a failed save, the input is no more saved than before until a try works.
+      show({ ...now, status: now.status === 'saveFailed' ? 'saveFailed' : 'unsaved', content });
+      saveLater(() => void saveNow(), savingDelayMilliseconds);
     },
-    [saveNow, show],
+    [saveNow, saveLater, show],
   );
 
   const loadFileVersion = useCallback(() => {
@@ -132,16 +161,52 @@ export function useOpenNote(bookId: string, onFailure: (error: unknown) => void)
     [bookId, show],
   );
 
+  // „Speichern“ in the menu, or Strg/Cmd+S. On macOS the menu takes the shortcut before the
+  // window sees it; elsewhere the window sees it first. Saving twice finds nothing left the second
+  // time.
+  useEffect(() => {
+    function save() {
+      void saveNow();
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (!isSaveShortcut(event)) return;
+      event.preventDefault();
+      save();
+    }
+    window.addEventListener('keydown', onKeyDown);
+    const unregister = window.alexandria.onSaveRequested(save);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      unregister();
+    };
+  }, [saveNow]);
+
   // Nothing the reader typed gets lost: saved at once when the app closes or the view goes.
   useEffect(() => {
+    gone.current = false;
     const unregister = window.alexandria.beforeClose(saveNow);
     return () => {
       unregister();
+      gone.current = true;
       void saveNow();
     };
   }, [saveNow]);
 
   return { content: shown, open, edit, loadFileVersion, keepOwnVersion };
+}
+
+/** Strg+S, or Cmd+S on macOS: the shortcut of „Speichern“ in the menu. */
+function isSaveShortcut(event: KeyboardEvent): boolean {
+  return (
+    (event.ctrlKey || event.metaKey) &&
+    !event.altKey &&
+    !event.shiftKey &&
+    event.key.toLowerCase() === 's'
+  );
+}
+
+function hasPendingInput(content: EditorContent | undefined): content is PendingInput {
+  return content?.status === 'unsaved' || content?.status === 'saveFailed';
 }
 
 /** What the editor shows after saving `savedContent` of the note at `path`. */
@@ -156,9 +221,10 @@ function afterSaving(
   switch (saving.status) {
     case 'saved':
       // In conflict, the change outside came after this save and stays to be decided.
-      if (now.status !== 'unsaved') return now;
+      if (!hasPendingInput(now)) return now;
       return {
         ...now,
+        // Input typed while saving waits for its own save.
         status: now.content === savedContent ? 'saved' : 'unsaved',
         version: saving.version,
       };
@@ -167,6 +233,16 @@ function afterSaving(
     case 'notFound':
       return leftOver(now);
   }
+}
+
+/** What the editor shows after saving the note at `path` failed. */
+function afterFailedSaving(
+  now: EditorContent | undefined,
+  path: NotePath,
+): EditorContent | undefined {
+  // Another note opened, the note went, or a conflict came up while saving.
+  if (!hasPendingInput(now) || now.path !== path) return now;
+  return { ...now, status: 'saveFailed' };
 }
 
 /** What the editor shows after a change in the note folder made outside Alexandria. */
@@ -182,12 +258,13 @@ function afterOutsideChange(
     case 'saved':
       return { ...now, content: fileContent, version };
     case 'unsaved':
+    case 'saveFailed':
     case 'conflict':
       return { ...now, status: 'conflict', version, fileContent };
   }
 }
 
 /** What stays in the editor when the open note went: the reader's unsaved input, if any. */
-function leftOver(now: Exclude<EditorContent, { status: 'removed' }>): EditorContent | undefined {
+function leftOver(now: OpenNote): EditorContent | undefined {
   return now.status === 'saved' ? undefined : { status: 'removed', content: now.content };
 }

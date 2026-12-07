@@ -337,6 +337,11 @@ export interface AlexandriaEvents {
    * {@link AlexandriaApi.watchNoteFolder}). Returns a function that unregisters it.
    */
   onNoteFolderChange(listener: (change: NoteFolderChange) => void): () => void;
+  /**
+   * Registers a listener for the reader asking to save at once („Speichern“ in the menu,
+   * Strg/Cmd+S). Returns a function that unregisters it.
+   */
+  onSaveRequested(listener: () => void): () => void;
 }
 
 /** The main process tells the renderer that the app is about to close. */
@@ -345,3 +350,5 @@ export const closeRequestedChannel = 'alexandria:closeRequested';
 export const readyToCloseChannel = 'alexandria:readyToClose';
 /** The main process tells the renderer of a change in the watched note folder. */
 export const noteFolderChangedChannel = 'alexandria:noteFolderChanged';
+/** The main process tells the renderer that the reader asked to save at once. */
+export const saveRequestedChannel = 'alexandria:saveRequested';

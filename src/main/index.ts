@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { app, BrowserWindow, shell } from 'electron';
-import { noteFolderChangedChannel } from '../shared/api';
+import { noteFolderChangedChannel, saveRequestedChannel } from '../shared/api';
 import { createAppApi } from './app-api';
 import { saveBeforeClosing } from './closing';
 import { offerContextMenu } from './context-menu';
@@ -95,7 +95,11 @@ void app.whenReady().then(() => {
     }),
   );
   serveNoteImages(library);
-  installApplicationMenu();
+  installApplicationMenu({
+    save: () => {
+      mainWindow?.webContents.send(saveRequestedChannel);
+    },
+  });
   mainWindow = createMainWindow(library);
 
   app.on('activate', () => {

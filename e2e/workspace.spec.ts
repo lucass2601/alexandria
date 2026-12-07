@@ -41,7 +41,7 @@ test('a new note is named in the note tree, opens in the editor and is saved abo
   );
   await expect(editor(window)).toBeFocused();
   await editor(window).pressSequentially('# Käfer\n\nWarum gerade ein Käfer?');
-  await expect(saveStatus(window)).toHaveText('gespeichert');
+  await expect(saveStatus(window)).toHaveText('✓ Gespeichert');
   expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('# Käfer\n\nWarum gerade ein Käfer?');
   await app.close();
 });
@@ -171,7 +171,7 @@ test('closing the app saves the open note at once, and the book opens with it ag
   await expect(editor(window)).toBeFocused();
 
   await editor(window).fill('Kurz vor dem Schließen');
-  await expect(saveStatus(window)).not.toHaveText('gespeichert');
+  await expect(saveStatus(window)).toHaveText('● Ungespeichert');
   await app.close();
 
   expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Kurz vor dem Schließen');
@@ -200,8 +200,7 @@ test('subfolders: a new entry goes into the selected folder, folders open and cl
   await createNote(window, 'Gregor');
   await expect(tree.getByRole('button', { name: 'Gregor' })).toBeVisible();
   await editor(window).fill('Handlungsreisender');
-  await expect(saveStatus(window)).toHaveText('gespeichert');
-  expect(await noteFile(libraryPath, 'Figuren', 'Gregor.md')).toBe('Handlungsreisender');
+  await expect.poll(() => noteFile(libraryPath, 'Figuren', 'Gregor.md')).toBe('Handlungsreisender');
 
   await folder.click();
   await expect(folder).toHaveAttribute('aria-expanded', 'false');
@@ -240,7 +239,7 @@ test.describe('changes outside Alexandria', () => {
     await changeOutside(libraryPath, 'Gedanken.md', 'Vom anderen Rechner');
 
     await expectTextInEditor(window, 'Vom anderen Rechner');
-    await expect(saveStatus(window)).toHaveText('gespeichert');
+    await expect(saveStatus(window)).toHaveText('✓ Gespeichert');
     await expect(conflictDialog(window)).toHaveCount(0);
     await app.close();
   });
@@ -253,14 +252,16 @@ test.describe('changes outside Alexandria', () => {
     await changeOutside(libraryPath, 'Gedanken.md', 'Vom anderen Rechner');
 
     await expect(conflictDialog(window)).toBeVisible();
+    await expect(saveStatus(window)).toHaveText('⚠ Konflikt');
     await afterSavingDelay(window);
     expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Vom anderen Rechner');
     await expectTextInEditor(window, 'Meine Fassung');
+    await expect(saveStatus(window)).toHaveText('⚠ Konflikt');
 
     await conflictDialog(window).getByRole('button', { name: 'Meine Fassung behalten' }).click();
 
     await expect(conflictDialog(window)).toHaveCount(0);
-    await expect(saveStatus(window)).toHaveText('gespeichert');
+    await expect(saveStatus(window)).toHaveText('✓ Gespeichert');
     expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Meine Fassung');
     await app.close();
   });
@@ -275,7 +276,7 @@ test.describe('changes outside Alexandria', () => {
 
     await expect(conflictDialog(window)).toHaveCount(0);
     await expectTextInEditor(window, 'Vom anderen Rechner');
-    await expect(saveStatus(window)).toHaveText('gespeichert');
+    await expect(saveStatus(window)).toHaveText('✓ Gespeichert');
     await afterSavingDelay(window);
     expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Vom anderen Rechner');
     await app.close();

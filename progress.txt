@@ -363,3 +363,19 @@ Notes for next iterations:
 - #29 links: use linkTargetOf from workspace/note-links.ts (handles %20, <>, anchors, ../, outside). Link widgets/concealing go into shownElements (Link node: LinkMark, URL). Image inside a link `[![a](b)](c)`: currently the Image is concealed independently.
 - Images reload after every change in the note folder (also own autosave): one request per image per save. If that becomes noticeable, the watcher could report which files changed.
 - QA by hand: look of images/notice, big images on HiDPI, SVG with external refs (should not load), Windows paths with backslashes (`bilder\karte.png` -> not found by design), symlinks/junctions on Windows, macOS alias files (not followed: they are files, no image type), cursor movement across image lines (line height jumps when Markdown appears).
+
+## #27 Speicherzustand immer sichtbar, Strg/Cmd+S (2026-12-07) — done
+Why picked: save state model is the core abstraction the warnings ticket and moving notes build on (#29 links / #24 / #25 / #28 are integration or standard features).
+Built:
+- use-open-note.ts: new status saveFailed (input pending, last try failed). hasPendingInput = unsaved | saveFailed (saved by saveNow, conflict on outside change, kept as `removed` when the note goes). Failed save -> saveFailed + retry after 5s (saveLater; not after unmount: `gone` ref). Input in saveFailed stays saveFailed (red until a try works) and restarts the 1s timer (= "next input retries"). Success with content typed meanwhile -> unsaved. Save errors no longer go to the global failure banner (it would stay after a successful retry); console.error + the editor head tell.
+- Exported type OpenNote = EditorContent without removed.
+- Strg/Cmd+S: menu „Speichern“ CmdOrCtrl+S (Windows/Linux: Datei menu above Beenden; macOS: „Ablage“ menu) -> main sends saveRequestedChannel -> AlexandriaEvents.onSaveRequested. Plus a window keydown handler in useOpenNote (Ctrl or Meta + s, no Alt/Shift, preventDefault): Playwright's synthetic keys never reach Electron's native menu accelerator, and on Windows/Linux the window sees the key first anyway. Double save is harmless (2nd finds nothing pending).
+- Workspace: .note-head row = note name (ellipsis) + SaveStatus (role=status „Speicherstand“, never empty): ✓ Gespeichert (mute) / ● Ungespeichert (dot --unsaved amber #c27c0e) / ⚠ Nicht gespeichert (--danger, 500) / ⚠ Konflikt (--danger). Symbols aria-hidden. Old status line under the editor removed.
+- NoteTree prop openNoteUnsaved: amber ● (aria-hidden) after the open note's name for unsaved + saveFailed.
+- GLOSSARY: Speicherzustand.
+- Tests: e2e/save-state.spec.ts (5: head next to name + ● amber in head and tree -> ✓ for good; Ctrl+S saves < 700ms + not typed into note + menu entry CmdOrCtrl+S and clicking it saves; read-only note folder (chmod 555) -> red ⚠ + tree dot, 5s retry -> ✓; next input retries (< 3s, before 5s retry); Ctrl+S retries at once). workspace.spec: texts updated, conflict test checks ⚠ Konflikt; readBookWithSavedNote + subfolder test poll the file (a new note already shows ✓ Gespeichert, so the status alone no longer proves the save). Mutation-checked: without the 5s retry the retry test fails; without the keydown handler the Ctrl+S tests fail.
+- `npm run check` green: unit 185/185, e2e 63/63.
+Notes for next iterations:
+- Warnings ticket (close/switch/leave): "etwas ginge verloren" = saveFailed | conflict | removed-with-input. saveNow never rejects now; failure shows only as status. Close protocol still "save then close".
+- Edge: input typed while a save is in flight that then fails -> retry after 5s, not 1s.
+- QA by hand: Cmd+S on macOS through the menu (Ablage), Ctrl+S on Windows (menu hidden by autoHideMenuBar, Alt shows it), look of head/dot/colors, read-only folder on Windows (chmod does nothing there; e.g. folder permissions or a full disk), long note names with status.
