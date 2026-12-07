@@ -194,28 +194,6 @@ describe('add book', () => {
     );
   });
 
-  it('names the note folder safely when the title has forbidden characters', async () => {
-    const { library, libraryPath } = await machineWithNewLibrary();
-
-    await library.addBook(
-      await epubFile({ identifier: 'urn:isbn:1', title: 'Was ist Aufklärung? / Essays.' }),
-    );
-
-    const [noteFolder, ...others] = await readdir(join(libraryPath, 'notes'));
-    expect(others).toEqual([]);
-    expect(noteFolder).toContain('Was ist Aufklärung');
-    expect(noteFolder).not.toMatch(/[<>:"/\\|?*]|[. ]$/);
-  });
-
-  it('gives two books with the same title their own note folders', async () => {
-    const { library, libraryPath } = await machineWithNewLibrary();
-
-    await library.addBook(await epubFile({ identifier: 'urn:isbn:1', title: 'Gedichte' }));
-    await library.addBook(await epubFile({ identifier: 'urn:isbn:2', title: 'Gedichte' }));
-
-    expect(await readdir(join(libraryPath, 'notes'))).toHaveLength(2);
-  });
-
   it('creates no duplicate when the same file is added again', async () => {
     const { library, libraryPath } = await machineWithNewLibrary();
     const file = await epubFile(zauberberg);

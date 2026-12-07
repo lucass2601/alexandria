@@ -100,7 +100,10 @@ export interface Library {
   addBook(filePath: string): Promise<BookAddition>;
   /** The books of the library, most recently opened first, never opened ones last by title. */
   listBooks(): Promise<BookSummary[]>;
-  /** Opens a book for reading: gives its local copy and reading progress, sets "last opened". */
+  /**
+   * Opens a book for reading: gives its local copy and reading progress, sets "last opened". If
+   * the reader deleted its note folder outside Alexandria, silently creates a new, empty one.
+   */
   openBook(bookId: string): Promise<BookOpening>;
   /**
    * Removes a book from the library, so it is gone on every machine, and deletes its local copy.
@@ -230,7 +233,7 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
     if (book === undefined) throw new Error(`The book is not in the library: ${bookId}`);
     const folder =
       (await existingNoteFolderOf(libraryPath, bookId)) ??
-      (await createNoteFolder(libraryPath, bookId, book.title));
+      (await createNoteFolder(libraryPath, book));
     noteFolders.set(bookId, folder);
     return folder;
   }
@@ -326,7 +329,7 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
           };
       await saveLocalCopy(appDataPath, book.bookId, content);
       if ((await findNoteFolder(libraryPath, book.bookId)) === undefined) {
-        await createNoteFolder(libraryPath, book.bookId, book.title);
+        await createNoteFolder(libraryPath, book);
       }
       // Written last: the book is part of the library once its book data file exists. A known
       // book's file only changes if this machine brought a file not known for it yet.
@@ -353,6 +356,8 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
         lastOpenedAt: clock.now().toISOString(),
       }));
       if (book === undefined) throw notInLibrary;
+      // The reader finds the note folder right away, also when they deleted it (ADR 0003).
+      await noteFolderOf(bookId);
       const { readingProgress, lastOpenNote } = book;
       return {
         status: 'opened',

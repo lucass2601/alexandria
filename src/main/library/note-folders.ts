@@ -2,8 +2,8 @@
 // Alexandria finds the folder of a book even after the reader renamed or moved it within `notes/`.
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { folderNameForTitle } from './file-names';
-import { createFolderWithFreeName, isFileNotFound, writeFileAtomically } from './files';
+import { folderNamesForBook } from './file-names';
+import { createFolderWithFirstFreeName, isFileNotFound, writeFileAtomically } from './files';
 import { notesFolderOf } from './library-folder';
 
 const identityFileName = '.alexandria-book';
@@ -33,16 +33,19 @@ export async function isNoteFolderOf(folder: string, bookId: string): Promise<bo
   return identity.trim() === bookId;
 }
 
-/** Creates an empty note folder for a book, named after its title, with its identity file. */
+/**
+ * Creates an empty note folder for a book with its identity file, directly in `notes/`. It is
+ * named after the title; if that is taken, `<title> – <author>`, then with a running number (see
+ * {@link folderNamesForBook}). Existing note folders are never renamed.
+ */
 export async function createNoteFolder(
   libraryPath: string,
-  bookId: string,
-  title: string,
+  book: { bookId: string; title: string; author: string },
 ): Promise<string> {
-  const folder = await createFolderWithFreeName(
+  const folder = await createFolderWithFirstFreeName(
     notesFolderOf(libraryPath),
-    folderNameForTitle(title),
+    folderNamesForBook(book),
   );
-  await writeFileAtomically(join(folder, identityFileName), `${bookId}\n`);
+  await writeFileAtomically(join(folder, identityFileName), `${book.bookId}\n`);
   return folder;
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isSameName } from './file-names';
 
 /**
  * Writes a file so that it is either complete or not there at all: first a temporary file next
@@ -23,8 +24,27 @@ export async function writeFileAtomically(path: string, content: string | Uint8A
  * taken. Gives the path of the new folder.
  */
 export async function createFolderWithFreeName(parent: string, name: string): Promise<string> {
-  for (let number = 1; ; number++) {
-    const folder = join(parent, number === 1 ? name : `${name} (${String(number)})`);
+  return createFolderWithFirstFreeName(parent, numbered(name));
+}
+
+function* numbered(name: string): Generator<string> {
+  yield name;
+  for (let number = 2; ; number++) yield `${name} (${String(number)})`;
+}
+
+/**
+ * Creates an empty folder in `parent` with the first of the names that is free, and gives its
+ * path. A name is taken by any entry of `parent` with that name in any letter case or Unicode
+ * form: the folder may be synced to a machine whose file system does not tell them apart.
+ */
+export async function createFolderWithFirstFreeName(
+  parent: string,
+  names: Iterable<string>,
+): Promise<string> {
+  const taken = await readdir(parent);
+  for (const name of names) {
+    if (taken.some((entry) => isSameName(entry, name))) continue;
+    const folder = join(parent, name);
     try {
       await mkdir(folder);
       return folder;
@@ -32,6 +52,7 @@ export async function createFolderWithFreeName(parent: string, name: string): Pr
       if (!hasErrorCode(error, 'EEXIST')) throw error;
     }
   }
+  throw new Error(`No free name for a folder in ${parent}`);
 }
 
 /** Creates the folder unless it exists. Never creates the folder it lies in. */
