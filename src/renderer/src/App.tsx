@@ -12,7 +12,14 @@ type Screen =
   | { kind: 'libraryNotFound'; libraryPath: string }
   | { kind: 'library'; libraryPath: string }
   | { kind: 'archive'; libraryPath: string }
-  | { kind: 'reading'; libraryPath: string; book: BookSummary; opened: OpenedBook };
+  | {
+      kind: 'reading';
+      libraryPath: string;
+      book: BookSummary;
+      opened: OpenedBook;
+      /** The width of the workspace saved on this machine. */
+      workspaceWidth: number | undefined;
+    };
 
 /** Opens the library this machine remembers and picks the screen to show for the result. */
 async function openSavedLibrary(): Promise<Screen> {
@@ -25,6 +32,16 @@ async function openSavedLibrary(): Promise<Screen> {
     case 'unreachable':
       return { kind: 'libraryNotFound', libraryPath: result.libraryPath };
   }
+}
+
+/** The reading view for an opened book, laid out as the reader left it on this machine. */
+async function readingScreen(
+  libraryPath: string,
+  book: BookSummary,
+  opened: OpenedBook,
+): Promise<Screen> {
+  const workspaceWidth = await window.alexandria.readWorkspaceWidth();
+  return { kind: 'reading', libraryPath, book, opened, workspaceWidth };
 }
 
 export function App() {
@@ -86,7 +103,7 @@ export function App() {
             libraryPath={screen.libraryPath}
             onBookOpened={(book, opened) => {
               setFailure(undefined);
-              setScreen({ kind: 'reading', libraryPath: screen.libraryPath, book, opened });
+              readingScreen(screen.libraryPath, book, opened).then(setScreen, showFailure);
             }}
             onShowArchive={() => {
               setFailure(undefined);
@@ -110,6 +127,7 @@ export function App() {
           <ReadingView
             book={screen.book}
             opened={screen.opened}
+            workspaceWidth={screen.workspaceWidth}
             onBackToLibrary={() => {
               setFailure(undefined);
               setScreen({ kind: 'library', libraryPath: screen.libraryPath });

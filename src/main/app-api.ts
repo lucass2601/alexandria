@@ -133,5 +133,8 @@ export function createAppApi(
       }
       if (schemesOpenedOutside.has(url.protocol)) await browser.open(url.href);
     },
+
+    readWorkspaceWidth: () => library.readWorkspaceWidth(),
+    saveWorkspaceWidth: (width) => library.saveWorkspaceWidth(width),
   };
 }

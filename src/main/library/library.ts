@@ -186,6 +186,17 @@ export interface Library {
     bookId: string,
     onChange: (change: NoteFolderChange) => void,
   ): Promise<() => void>;
+
+  /**
+   * The width the reader gave the workspace in the reading view on this machine, in CSS pixels;
+   * `undefined` until they set one.
+   */
+  readWorkspaceWidth(): Promise<number | undefined>;
+  /**
+   * Remembers the width of the workspace on this machine, for all books. It lives in the app data
+   * folder: another machine of the same library keeps its own width.
+   */
+  saveWorkspaceWidth(width: number): Promise<void>;
 }
 
 export function createLibrary(dependencies: LibraryDependencies): Library {
@@ -193,6 +204,8 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
   let openedLibraryPath: string | undefined;
   // One change of a book data file after the other, so that no change gets lost.
   const bookDataUpdate = oneAfterTheOther();
+  // One change of this machine's settings after the other, so that none undoes another.
+  const machineSettingsAccess = oneAfterTheOther();
   // Where the note folders of books were last found, by book ID.
   const noteFolders = new Map<string, string>();
   // The open note of each book, by book ID, and the version Alexandria last read or wrote of it.
@@ -209,7 +222,9 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
   });
 
   async function open(libraryPath: string, remember: boolean): Promise<void> {
-    if (remember) await updateMachineSettings(appDataPath, { libraryPath });
+    if (remember) {
+      await machineSettingsAccess(() => updateMachineSettings(appDataPath, { libraryPath }));
+    }
     openedLibraryPath = libraryPath;
     noteFolders.clear();
     openNotes.clear();
@@ -388,7 +403,7 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
   return {
     async openSavedLibrary() {
       openedLibraryPath = undefined;
-      const { libraryPath } = await readMachineSettings(appDataPath);
+      const { libraryPath } = await machineSettingsAccess(() => readMachineSettings(appDataPath));
       if (libraryPath === undefined) return { status: 'none' };
       if (!(await isLibraryFolder(libraryPath))) return { status: 'unreachable', libraryPath };
       await open(libraryPath, false);
@@ -595,6 +610,12 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
         stopWatchingFolder();
       };
     },
+
+    readWorkspaceWidth: async () =>
+      (await machineSettingsAccess(() => readMachineSettings(appDataPath))).workspaceWidth,
+
+    saveWorkspaceWidth: (width) =>
+      machineSettingsAccess(() => updateMachineSettings(appDataPath, { workspaceWidth: width })),
   };
 }
 

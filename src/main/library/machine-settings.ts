@@ -5,6 +5,8 @@ import { isFileNotFound, writeFileAtomically } from './files';
 /** What this machine remembers about itself. Lives in the app data folder and is never synced. */
 export interface MachineSettings {
   libraryPath?: string;
+  /** The width the reader gave the workspace in the reading view, in CSS pixels. */
+  workspaceWidth?: number;
 }
 
 const settingsFile = 'settings.json';
@@ -20,6 +22,10 @@ export async function readMachineSettings(appDataPath: string): Promise<MachineS
   return parseMachineSettings(content);
 }
 
+/**
+ * Changes some settings and keeps the others. Callers must not change the settings concurrently:
+ * one change could overwrite the other.
+ */
 export async function updateMachineSettings(
   appDataPath: string,
   change: Partial<MachineSettings>,
@@ -29,7 +35,10 @@ export async function updateMachineSettings(
   await writeFileAtomically(join(appDataPath, settingsFile), JSON.stringify(settings, null, 2));
 }
 
-/** Unreadable settings count as empty: the reader then simply chooses the library again. */
+/**
+ * Unreadable settings count as not set: the reader then simply chooses the library again, or the
+ * workspace gets its usual width.
+ */
 function parseMachineSettings(content: string): MachineSettings {
   let parsed: unknown;
   try {
@@ -38,6 +47,13 @@ function parseMachineSettings(content: string): MachineSettings {
     return {};
   }
   if (typeof parsed !== 'object' || parsed === null) return {};
-  const { libraryPath } = parsed as Record<string, unknown>;
-  return typeof libraryPath === 'string' ? { libraryPath } : {};
+  const { libraryPath, workspaceWidth } = parsed as Record<string, unknown>;
+  const settings: MachineSettings = {};
+  if (typeof libraryPath === 'string') settings.libraryPath = libraryPath;
+  if (isWidth(workspaceWidth)) settings.workspaceWidth = workspaceWidth;
+  return settings;
+}
+
+function isWidth(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }

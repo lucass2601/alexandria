@@ -275,6 +275,14 @@ export interface AlexandriaApi {
    * @param href The link's target as the book gives it.
    */
   openExternalLink(href: string): Promise<void>;
+
+  /**
+   * The width the reader gave the workspace in the reading view on this machine, in CSS pixels;
+   * `undefined` until they set one.
+   */
+  readWorkspaceWidth(): Promise<number | undefined>;
+  /** Remembers the width of the workspace on this machine, for all books. */
+  saveWorkspaceWidth(width: number): Promise<void>;
 }
 
 export type AlexandriaApiMethod = keyof AlexandriaApi;
@@ -303,6 +311,8 @@ export const alexandriaApiMethods = [
   'watchNoteFolder',
   'stopWatchingNoteFolder',
   'openExternalLink',
+  'readWorkspaceWidth',
+  'saveWorkspaceWidth',
 ] as const satisfies readonly AlexandriaApiMethod[];
 
 type MissingApiMethod = Exclude<AlexandriaApiMethod, (typeof alexandriaApiMethods)[number]>;

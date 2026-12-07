@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import type { BookSummary, OpenedBook } from '../../../shared/api';
 import { bookStyleSheet } from '../reader/book-styles';
 import {
@@ -7,11 +7,15 @@ import {
   type TocEntry,
 } from '../reader/scrolling-book-view';
 import { Workspace } from '../workspace/Workspace';
+import { useWorkspaceWidth } from './use-workspace-width';
+import { WorkspaceDivider } from './WorkspaceDivider';
 
 interface Props {
   book: BookSummary;
   /** The book's EPUB file and where the reader left off. */
   opened: OpenedBook;
+  /** The width of the workspace saved on this machine; `undefined` for its usual width. */
+  workspaceWidth: number | undefined;
   onBackToLibrary: () => void;
   onFailure: (error: unknown) => void;
 }
@@ -19,13 +23,17 @@ interface Props {
 /**
  * The reading view (ADR 0007): on the left a fixed rail with the way back to the library, title,
  * author, table of contents and reading progress; beside it the book text, scrolling continuously;
- * on the right the workspace with the book's notes. It opens the book where the reader left off
- * and saves the reading progress while they read.
+ * on the right the workspace with the book's notes, as wide as the reader drags it. It opens the
+ * book where the reader left off and saves the reading progress while they read.
+ *
+ * In a narrow window the rail and the note tree give way, so that book text and editor keep room.
  */
-export function ReadingView({ book, opened, onBackToLibrary, onFailure }: Props) {
+export function ReadingView({ book, opened, workspaceWidth, onBackToLibrary, onFailure }: Props) {
+  const layoutRef = useRef<HTMLDivElement>(null);
   const bookTextRef = useRef<HTMLElement>(null);
   const viewRef = useRef<ScrollingBookView>(undefined);
   const [toc, setToc] = useState<TocEntry[]>([]);
+  const workspace = useWorkspaceWidth(workspaceWidth, onFailure);
   const [location, setLocation] = useState<ReadingLocation>({
     tocEntryId: undefined,
     fraction: (opened.readingProgress?.percent ?? 0) / 100,
@@ -86,9 +94,14 @@ export function ReadingView({ book, opened, onBackToLibrary, onFailure }: Props)
   }
 
   const percent = Math.round(location.fraction * 100);
+  // Without a width of its own, the workspace has the width the style sheet gives it.
+  const layoutStyle =
+    workspace.width === undefined
+      ? undefined
+      : ({ '--workspace-width': `${String(workspace.width)}px` } as CSSProperties);
 
   return (
-    <div className="reading">
+    <div className="reading" ref={layoutRef} style={layoutStyle}>
       <aside className="rail">
         <button className="back-to-library small" onClick={() => void backToLibrary()}>
           ‹ Bibliothek
@@ -117,6 +130,7 @@ export function ReadingView({ book, opened, onBackToLibrary, onFailure }: Props)
         <p className="progress-text mute small">{percent} %</p>
       </aside>
       <section className="book-text" aria-label="Buchtext" ref={bookTextRef} />
+      <WorkspaceDivider layout={layoutRef} onResize={workspace.show} onResized={workspace.keep} />
       <Workspace bookId={book.bookId} lastOpenNote={opened.lastOpenNote} onFailure={onFailure} />
     </div>
   );

@@ -297,3 +297,18 @@ Built:
 Notes:
 - QA by hand: look of greyed row + hint; real second machine with synced folder (OneDrive/iCloud); system dialog title on Windows/macOS.
 - Only #18 left unblocked.
+
+## #18 Ziehbare Trennlinie und schmales Fenster (2026-12-07) — done
+Why picked: only unblocked ticket.
+Built:
+- Library module readWorkspaceWidth() / saveWorkspaceWidth(width) (CSS px). Stored as `workspaceWidth` in appData settings.json (machine-settings.ts; unreadable/non-positive -> undefined, each field parsed on its own). All settings reads/writes in library go through one oneAfterTheOther queue (machineSettingsAccess): read-modify-write raced before (mutation-checked: without queue, "saved last" test fails). API + app-api wired.
+- App: readingScreen() reads the saved width before showing the reading view (no flash of the default width); ReadingView prop workspaceWidth.
+- screens/WorkspaceDivider.tsx: role=separator „Breite des Arbeitsbereichs“, pointer capture, width = width at drag start + distance; on lostpointercapture reports the width actually shown (last track of the grid's computed grid-template-columns), so the saved value is what the reader sees. screens/use-workspace-width.ts: state + save, beforeClose waits for a pending save.
+- styles.css .reading: rail 200 | book text | divider 6 | clamp(300px, var(--workspace-width, 42%), 100% - rail - divider - 400px). Book text keeps >= 400px, also when the window shrinks after dragging. @media (width < 1000px): rail, divider, note tree hidden; book text | workspace 45% (prototype), dragged width not used there.
+- Tests: workspace-width.test.ts (6: fresh machine, restart, last of several saves, per machine + library unchanged, kept when opening another library, concurrent with createNewLibrary keeps library). e2e/reading-layout.spec.ts (3: drag -> other book + restart same width; limits 400/300 incl. window shrink; 999px hides TOC/progress/note tree, keeps book text + editor; 1000px shows them again).
+- GLOSSARY App-Datenordner mentions the workspace width.
+- `npm run check` green: unit 173/173, e2e 42/42.
+Notes / for QA and PO:
+- Narrow window (< 1000px) hides the rail with „‹ Bibliothek“ and the note tree, as ticket + prototype say. Consequence: no way back to the library and no way to create/switch notes until the window is widened; hint still says „lege links eine an“. Possibly worth a follow-up ticket (e.g. keep a small back button / tree toggle).
+- Divider not keyboard-operable (not focusable); dragging only.
+- QA by hand: drag feel on Windows/macOS incl. trackpad, cursor during drag over the book text, HiDPI.

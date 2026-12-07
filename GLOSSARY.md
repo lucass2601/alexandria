@@ -37,7 +37,7 @@ _Code_: `readingProgress`
 _Avoid_: Lesezeichen, Position
 
 **App-Datenordner**:
-Der Ordner des Systems, in dem Alexandria ablegt, was nur diesen Rechner betrifft und nie synchronisiert wird: welche **Bibliothek** geöffnet ist und die lokalen Kopien der **Bücher**.
+Der Ordner des Systems, in dem Alexandria ablegt, was nur diesen Rechner betrifft und nie synchronisiert wird: welche **Bibliothek** geöffnet ist, wie breit der Leser den **Arbeitsbereich** gezogen hat, und die lokalen Kopien der **Bücher**.
 _Code_: `appData`
 _Avoid_: Profil, Cache, Einstellungsordner
 

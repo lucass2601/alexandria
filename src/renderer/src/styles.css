@@ -272,11 +272,32 @@ button:disabled {
   color: var(--mute);
 }
 
-/* Reading view (prototype variant B): rail | book text | workspace. */
+/*
+ * Reading view (prototype variant B): rail | book text | divider | workspace. The reader sets the
+ * workspace's width by dragging the divider (--workspace-width); however wide the window, the
+ * workspace keeps at least 300px and the book text at least 400px.
+ */
 .reading {
+  --rail-width: 200px;
+  --divider-width: 6px;
+  --min-book-text-width: 400px;
+  --min-workspace-width: 300px;
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr) minmax(300px, 42%);
+  grid-template-columns:
+    var(--rail-width) minmax(0, 1fr) var(--divider-width)
+    clamp(
+      var(--min-workspace-width),
+      var(--workspace-width, 42%),
+      100% - var(--rail-width) - var(--divider-width) - var(--min-book-text-width)
+    );
   height: 100%;
+}
+
+.workspace-divider {
+  background: var(--line);
+  opacity: 0.6;
+  cursor: col-resize;
+  touch-action: none;
 }
 
 .rail {
@@ -497,6 +518,26 @@ button:disabled {
   padding: 16px 4px;
   color: var(--mute);
   font-size: 13.5px;
+}
+
+/*
+ * A window narrower than 1000px: rail, divider and note tree give way, so that book text and
+ * editor keep room. The workspace gets its usual share, not the dragged width.
+ */
+@media (width < 1000px) {
+  .reading {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 45%);
+  }
+
+  .rail,
+  .workspace-divider,
+  .note-tree {
+    display: none;
+  }
+
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 /* A modal question to the reader, e.g. which version of a note counts. */
