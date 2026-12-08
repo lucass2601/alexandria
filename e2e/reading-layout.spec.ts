@@ -316,3 +316,58 @@ test('in a window narrower than 1000 px, rail and note tree are collapsed and li
   await expect(noteTree(restartedWindow)).toBeHidden();
   await restarted.close();
 });
+
+function backButton(window: Page) {
+  return window.getByRole('button', { name: 'Zurück zur Bibliothek' });
+}
+
+/** The way back to the library: only one of the two buttons is there at a time. */
+async function expectWayBack(window: Page, button: 'in the rail' | 'beside the toggle') {
+  const inRail = window.getByRole('button', { name: '‹ Bibliothek' });
+  if (button === 'in the rail') {
+    await expect(inRail).toBeVisible();
+    await expect(backButton(window)).toHaveCount(0);
+  } else {
+    await expect(backButton(window)).toBeVisible();
+    await expect(backButton(window)).toHaveAttribute('title', 'Zurück zur Bibliothek');
+    await expect(inRail).toBeHidden();
+  }
+}
+
+test('with the rail out of sight, a back button beside its toggle leads to the library', async () => {
+  const { app, window } = await launchWithNewLibrary(
+    await temporaryFolder(),
+    await temporaryFolder(),
+  );
+  await addBook(app, window, verwandlung);
+  await openBook(window, 'Die Verwandlung');
+  await expectWayBack(window, 'in the rail');
+
+  // Wide window: the rail collapsed.
+  await railButton(window).click();
+  await expectWayBack(window, 'beside the toggle');
+  const toggle = await railButton(window).boundingBox();
+  const back = await backButton(window).boundingBox();
+  if (toggle === null || back === null) throw new Error('buttons not shown');
+  expect(back.x).toBeGreaterThan(toggle.x + toggle.width - 1);
+  expect(back.x).toBeLessThan(toggle.x + toggle.width + 10);
+  expect(back.y).toBeCloseTo(toggle.y, 0);
+  expect(back.height).toBeCloseTo(toggle.height, 0);
+  await railButton(window).click();
+  await expectWayBack(window, 'in the rail');
+
+  // Narrow window: the drawer closed or open.
+  await resizeWindow(app, window, 999);
+  await expectWayBack(window, 'beside the toggle');
+  await railButton(window).click();
+  await expect(tableOfContents(window)).toBeVisible();
+  await expectWayBack(window, 'in the rail');
+  await window.keyboard.press('Escape');
+  await expect(tableOfContents(window)).toBeHidden();
+  await expectWayBack(window, 'beside the toggle');
+
+  await backButton(window).click();
+
+  await expect(bookInLibrary(window, 'Die Verwandlung')).toBeVisible();
+  await app.close();
+});

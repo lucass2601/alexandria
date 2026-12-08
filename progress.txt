@@ -536,3 +536,14 @@ Notes for next iterations:
 - Continuation lines of list items keep their source spaces in addition to the padding (a few px more).
 - Table pipes get CM's default markdown highlight color (pre-existing).
 - QA by hand: look of bullets/checkbox/quote/code/rule in Inter on Windows/macOS, wrapped long list items (hanging indent), Cmd+Z on macOS after a click, checkbox in a removed (read-only) note is disabled, nested quotes (`> >`) show one line only.
+
+## #37 Zurück zur Bibliothek bei eingeklappter Leiste (2026-12-08) — done
+Why picked: only unblocked ticket (QA #35 follow-up).
+Built:
+- ReadingView: rail toggle + new back button in `.rail-buttons` (absolute top-left, flex, gap 2px). Back button („‹“ as SVG chevron, title + aria-label „Zurück zur Bibliothek“) rendered only when rail.shown === 'collapsed' (wide collapsed, narrow drawer closed) -> never two back buttons. onClick = the same backToLibrary() as „‹ Bibliothek“ (saveBeforeLeaving -> flushReadingProgress -> onBackToLibrary), not duplicated.
+- CSS: `.side-panel-toggle` look renamed to shared `.icon-button` (28px square, mute, stroke icons, now round caps/joins); SidePanelToggle sets `icon-button side-panel-toggle`, className prop dropped (`note-tree-toggle`/`rail-toggle` had no other use). Background over the book text now on the `.rail-buttons` group, not on the button: before, `.reading[data-rail=collapsed] > .rail-toggle {background}` out-specified button:hover, so hover never showed over the text.
+- Tests: reading-layout.spec new test (wide docked/collapsed, narrow drawer closed/open/Escape: exactly one way back each time; back button right beside toggle, same height; click -> library). reading-view.spec progress test runs for both buttons (shownPercent reads the progressbar with includeHidden: role queries skip the display:none rail). loss-warning.spec new test: collapsed rail, back button saves input at once; after failed save warning -> Abbrechen / Trotzdem verlassen.
+- `npm run check` green: unit 261/261, e2e 101/101.
+Notes for next iterations:
+- QA by hand: look of „‹“ beside the toggle over scrolling book text (light/dark), hover over text, Windows/macOS.
+- #37 was the last round-2 fix; parent #22 can be closed by the user once QA is happy.

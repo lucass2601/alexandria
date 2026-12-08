@@ -126,12 +126,26 @@ export function ReadingView({
       ref={layoutRef}
       style={layoutStyle}
     >
-      <SidePanelToggle
-        ref={railToggleRef}
-        className="rail-toggle"
-        label="Inhaltsverzeichnis ein-/ausblenden"
-        panel={sidePanels.rail}
-      />
+      <div className="rail-buttons">
+        <SidePanelToggle
+          ref={railToggleRef}
+          label="Inhaltsverzeichnis ein-/ausblenden"
+          panel={sidePanels.rail}
+        />
+        {/* With the rail out of sight, „‹ Bibliothek“ is too: this button takes its place. */}
+        {sidePanels.rail.shown === 'collapsed' && (
+          <button
+            className="icon-button"
+            title="Zurück zur Bibliothek"
+            aria-label="Zurück zur Bibliothek"
+            onClick={() => void backToLibrary()}
+          >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+              <polyline points="10,3.5 5.5,8 10,12.5" />
+            </svg>
+          </button>
+        )}
+      </div>
       <aside className="rail" ref={railRef}>
         <button className="back-to-library small" onClick={() => void backToLibrary()}>
           ‹ Bibliothek

@@ -335,19 +335,27 @@ button:disabled {
   display: none;
 }
 
-/* The toggle of the rail, top left: in the rail beside the way back, or over the book text. */
-.rail-toggle {
+/*
+ * The toggle of the rail, top left: in the rail beside the way back, or over the book text. With
+ * the rail out of sight, the back button follows it. The background lies on the group, not on the
+ * buttons, so that their hover still shows over the book text.
+ */
+.rail-buttons {
   position: absolute;
   top: 14px;
   left: 10px;
   z-index: 3;
+  display: flex;
+  gap: 2px;
+  border-radius: 6px;
 }
 
-.reading[data-rail='collapsed'] > .rail-toggle {
+.reading[data-rail='collapsed'] > .rail-buttons {
   background: var(--bg);
 }
 
-.side-panel-toggle {
+/* A small square button showing an icon, e.g. a side panel's toggle. */
+.icon-button {
   display: grid;
   place-items: center;
   width: 28px;
@@ -356,10 +364,12 @@ button:disabled {
   color: var(--mute);
 }
 
-.side-panel-toggle svg {
+.icon-button svg {
   fill: none;
   stroke: currentcolor;
   stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .side-panel-toggle[aria-expanded='true'] {

@@ -8,6 +8,7 @@ import {
   lossWarning,
   noteFile,
   noteTree,
+  openBook,
   readBookWithSavedNote,
   saveStatus,
   unprotectNoteFolder,
@@ -133,6 +134,43 @@ test.describe('saving failed', () => {
     }
     await app.close();
   });
+});
+
+test('“Zurück zur Bibliothek” beside the collapsed rail leaves like “‹ Bibliothek”: it saves at once, and asks first when saving failed', async () => {
+  const libraryPath = await temporaryFolder();
+  const { app, window } = await readBookWithSavedNote(libraryPath, 'Erste Fassung');
+  const backButton = window.getByRole('button', { name: 'Zurück zur Bibliothek' });
+  await window.getByRole('button', { name: 'Inhaltsverzeichnis ein-/ausblenden' }).click();
+  await editor(window).press('End');
+  await editor(window).pressSequentially(' und mehr');
+  await expect(saveStatus(window)).toHaveText('● Ungespeichert');
+
+  await backButton.click();
+
+  await expect(libraryHeading(window)).toBeVisible();
+  expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Erste Fassung und mehr');
+  await expect(lossWarning(window)).toHaveCount(0);
+
+  // The rail stays collapsed when the reader opens the book again.
+  await openBook(window);
+  await expectTextInEditor(window, 'Erste Fassung und mehr');
+  try {
+    await failToSave(libraryPath, window);
+
+    await backButton.click();
+
+    await expect(lossWarning(window)).toContainText(warningText);
+    await lossWarning(window).getByRole('button', { name: 'Abbrechen' }).click();
+    await expect(lossWarning(window)).toHaveCount(0);
+    await backButton.click();
+    await lossWarning(window).getByRole('button', { name: 'Trotzdem verlassen' }).click();
+
+    await expect(libraryHeading(window)).toBeVisible();
+    expect(await noteFile(libraryPath, 'Gedanken.md')).toBe('Erste Fassung und mehr');
+  } finally {
+    await unprotectNoteFolder(libraryPath);
+  }
+  await app.close();
 });
 
 test('without anything to lose, opening another note and leaving the reading view save at once and ask nothing', async () => {

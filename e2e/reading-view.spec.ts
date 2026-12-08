@@ -55,8 +55,13 @@ function chapterHeading(window: Page, position: number, title: string) {
     .getByRole('heading', { name: title });
 }
 
+/** The reading progress in the rail, also while the rail is collapsed. */
 async function shownPercent(window: Page): Promise<number> {
-  return Number(await readingProgress(window).getAttribute('aria-valuenow'));
+  const progress = window.getByRole('progressbar', {
+    name: 'Lesefortschritt',
+    includeHidden: true,
+  });
+  return Number(await progress.getAttribute('aria-valuenow'));
 }
 
 /** Scrolls the book text by the given number of pixels, as the mouse wheel would. */
@@ -230,26 +235,35 @@ test('after a restart, the book opens where the reader left off', async () => {
   await restarted.close();
 });
 
-test('“‹ Bibliothek” saves the reading progress at once, and the library view shows it in percent', async () => {
-  const { app, window } = await launchWithNewLibrary(
-    await temporaryFolder(),
-    await temporaryFolder(),
-  );
-  await addBook(app, window, verwandlung);
-  const book = window.getByRole('list', { name: 'Bücher' }).getByRole('listitem');
-  await expect(book).toContainText('0 %');
-  await openBook(window, 'Die Verwandlung');
-  await tableOfContents(window).getByRole('button', { name: 'Drittes Kapitel' }).click();
-  // The third of three equally long chapters starts at two thirds of the book.
-  await expect.poll(() => shownPercent(window)).toBeGreaterThanOrEqual(66);
-  const percentAtChapterStart = await shownPercent(window);
-  await scrollBookText(window, 300);
-  await expect.poll(() => shownPercent(window)).toBeGreaterThan(percentAtChapterStart);
-  const percent = await shownPercent(window);
+for (const { wayBack, railCollapsed } of [
+  { wayBack: '‹ Bibliothek', railCollapsed: false },
+  { wayBack: 'Zurück zur Bibliothek', railCollapsed: true },
+]) {
+  test(`“${wayBack}” saves the reading progress at once, and the library view shows it in percent`, async () => {
+    const { app, window } = await launchWithNewLibrary(
+      await temporaryFolder(),
+      await temporaryFolder(),
+    );
+    await addBook(app, window, verwandlung);
+    const book = window.getByRole('list', { name: 'Bücher' }).getByRole('listitem');
+    await expect(book).toContainText('0 %');
+    await openBook(window, 'Die Verwandlung');
+    await tableOfContents(window).getByRole('button', { name: 'Drittes Kapitel' }).click();
+    // The third of three equally long chapters starts at two thirds of the book.
+    await expect.poll(() => shownPercent(window)).toBeGreaterThanOrEqual(66);
+    const percentAtChapterStart = await shownPercent(window);
+    if (railCollapsed) {
+      await window.getByRole('button', { name: 'Inhaltsverzeichnis ein-/ausblenden' }).click();
+      await expect(tableOfContents(window)).toBeHidden();
+    }
+    await scrollBookText(window, 300);
+    await expect.poll(() => shownPercent(window)).toBeGreaterThan(percentAtChapterStart);
+    const percent = await shownPercent(window);
 
-  await window.getByRole('button', { name: '‹ Bibliothek' }).click();
+    await window.getByRole('button', { name: wayBack }).click();
 
-  await expect(libraryHeading(window)).toBeVisible();
-  await expect(book).toContainText(`${String(percent)} %`);
-  await app.close();
-});
+    await expect(libraryHeading(window)).toBeVisible();
+    await expect(book).toContainText(`${String(percent)} %`);
+    await app.close();
+  });
+}

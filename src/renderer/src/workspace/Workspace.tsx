@@ -489,7 +489,6 @@ export function Workspace({
       <div className="workspace-head">
         <SidePanelToggle
           ref={noteTreeToggleRef}
-          className="note-tree-toggle"
           label="Notizbaum ein-/ausblenden"
           panel={noteTreePanel}
         />

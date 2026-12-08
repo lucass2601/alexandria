@@ -5,16 +5,15 @@ interface Props {
   /** Name and tooltip, e.g. „Notizbaum ein-/ausblenden“. */
   label: string;
   panel: SidePanelControl;
-  className: string;
   ref?: Ref<HTMLButtonElement>;
 }
 
 /** The button that collapses and expands a side panel, or lays it over the content as a drawer. */
-export function SidePanelToggle({ label, panel, className, ref }: Props) {
+export function SidePanelToggle({ label, panel, ref }: Props) {
   return (
     <button
       ref={ref}
-      className={`side-panel-toggle ${className}`}
+      className="icon-button side-panel-toggle"
       title={label}
       aria-label={label}
       aria-expanded={panel.shown !== 'collapsed'}
