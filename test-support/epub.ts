@@ -45,6 +45,8 @@ export interface TestChapter {
   body?: string;
 }
 
+const fixedEntryTime = new Date(2026, 0, 1);
+
 /** Builds an EPUB 3 file in memory. */
 export function buildEpub(book: TestEpub): Uint8Array {
   const chapters = book.chapters ?? [
@@ -72,6 +74,9 @@ export function buildEpub(book: TestEpub): Uint8Array {
         return [[path, path === 'mimetype' ? [bytes, { level: 0 }] : bytes]];
       }),
     ),
+    // A fixed time for every entry: the same book gives the same file, byte for byte, whenever
+    // it is built, so that tests of fingerprints never depend on the clock.
+    { mtime: fixedEntryTime },
   );
 }
 
