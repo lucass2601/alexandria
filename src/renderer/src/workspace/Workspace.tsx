@@ -9,6 +9,8 @@ import {
   type Ref,
 } from 'react';
 import type {
+  NoteImageCreation,
+  NoteImageData,
   NotePath,
   NoteTreeCreation,
   NoteTreeEntry,
@@ -35,7 +37,7 @@ import {
 import type { ImageDisplay } from './live-preview';
 import { LossWarningDialog } from './LossWarningDialog';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
-import { linkTargetOf } from './note-links';
+import { imageMarkdownFor, linkTargetOf } from './note-links';
 import { entryNameOf, folderAt, noteNameOf } from './note-names';
 import {
   NoteTree,
@@ -68,6 +70,7 @@ export interface WorkspaceHandle {
 }
 
 const noteNotFoundNotice = 'Notiz nicht gefunden';
+const imageNotPastedNotice = 'Das Bild konnte nicht eingefügt werden.';
 
 /** How long a brief notice in the editor stays. */
 const briefNoticeMilliseconds = 3000;
@@ -97,6 +100,11 @@ export function Workspace({
     keepOwnVersion,
   } = useOpenNote(bookId, onFailure);
   const note = content?.status === 'removed' ? undefined : content;
+  // The same as `note`, for what the reader started before it changed, e.g. pasting an image.
+  const latestNote = useRef(note);
+  useEffect(() => {
+    latestNote.current = note;
+  });
   const [tree, setTree] = useState<NoteTreeEntry[]>([]);
   const openPath = note?.path;
   const collapsedFolders = useCollapsedFolders(bookId, openPath, onFailure);
@@ -300,6 +308,33 @@ export function Workspace({
         if (hasNote(tree, target.path)) openNote(target.path);
         else showEditorNotice(noteNotFoundNotice);
     }
+  }
+
+  /**
+   * Creates an image the reader pasted as a file in the folder of the open note, and gives the
+   * Markdown that embeds it. Nothing is created in a conflict; if creating fails, the reader is
+   * told, and the note stays as it was.
+   */
+  async function pasteImage(image: NoteImageData): Promise<string | undefined> {
+    const pastedInto = latestNote.current;
+    if (pastedInto === undefined || pastedInto.status === 'conflict') return undefined;
+    let creation: NoteImageCreation;
+    try {
+      creation = await window.alexandria.createNoteImage(bookId, folderOf(pastedInto.path), image);
+    } catch (error) {
+      console.error('Creating a pasted image failed:', error);
+      creation = { status: 'writeFailed' };
+    }
+    if (creation.status !== 'created') {
+      showEditorNotice(imageNotPastedNotice);
+      return undefined;
+    }
+    // A conflict came up, or another note opened, meanwhile: the image stays where it is.
+    const now = latestNote.current;
+    if (now === undefined || now.status === 'conflict' || now.path !== pastedInto.path) {
+      return undefined;
+    }
+    return imageMarkdownFor(entryNameOf(creation.path));
   }
 
   function clickInTree(target: NoteTreeTarget) {
@@ -547,6 +582,7 @@ export function Workspace({
               showImage={showImage}
               onChange={edit}
               onOpenLink={openLink}
+              onPasteImage={pasteImage}
             />
             {note.status === 'conflict' && (
               <ConflictDialog

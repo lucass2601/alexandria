@@ -6,6 +6,8 @@ import type { Stats } from 'node:fs';
 import { mkdir, readdir, readFile, realpath, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import type {
+  NoteImageCreation,
+  NoteImageData,
   NotePath,
   NoteSaving,
   NoteTreeCreation,
@@ -22,8 +24,14 @@ import {
   subfolderName,
   type EntryNaming,
 } from '../../shared/note-tree-names';
+import { imageTypeOfExtension } from '../../shared/note-images';
 import { isSameName } from '../../shared/portable-names';
-import { isFileNotFound, writeFileAtomically } from './files';
+import {
+  createFileWithFirstFreeName,
+  isFileNotFound,
+  numberedNames,
+  writeFileAtomically,
+} from './files';
 
 const nameOrder = new Intl.Collator('de', { numeric: true });
 
@@ -324,18 +332,52 @@ export async function writeNote(
 }
 
 /**
- * The image files a note can show, by extension, with their media type. Nothing else in the note
- * folder ever leaves it as an image.
+ * Creates an image file from data (e.g. pasted from the clipboard) in a folder of the note tree,
+ * named after the time: `Bild 2026-12-10 1430.png`, or with ` (2)`, ` (3)` … if that name is taken
+ * in any letter case. Never overwrites a file, also not one created at the same time. Refuses data
+ * of a type a note cannot show, and a folder that is gone or that a link (symlink) leads out of the
+ * note folder; fails for paths that are no folder of the tree.
  */
-const imageTypes: Readonly<Record<string, string>> = {
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.gif': 'image/gif',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.avif': 'image/avif',
-};
+export async function createImage(
+  noteFolder: string,
+  folder: NotePath,
+  image: NoteImageData,
+  time: Date,
+): Promise<NoteImageCreation> {
+  const folderPath = pathIn(noteFolder, folder);
+  if (imageTypeOfExtension(image.extension) === undefined) return { status: 'notAnImage' };
+  try {
+    // Where links lead in the end: the image must really land in the note folder.
+    const [realFolder, realNoteFolder] = await Promise.all([
+      realpath(folderPath),
+      realpath(noteFolder),
+    ]);
+    if (realFolder !== realNoteFolder && !isInside(realNoteFolder, realFolder)) {
+      return { status: 'writeFailed' };
+    }
+    const path = await createFileWithFirstFreeName(
+      folderPath,
+      numberedNames(imageNameAt(time), `.${image.extension.toLowerCase()}`),
+      image.content,
+    );
+    return { status: 'created', path: joinNotePath(folder, basename(path)) };
+  } catch (error) {
+    // E.g. a read-only folder, or one gone in the meantime.
+    console.error('Creating an image in the note folder failed:', error);
+    return { status: 'writeFailed' };
+  }
+}
+
+/** The name Alexandria gives an image it creates, without extension: `Bild 2026-12-10 1430`. */
+function imageNameAt(time: Date): string {
+  const twoDigits = (number: number) => String(number).padStart(2, '0');
+  const date = [
+    String(time.getFullYear()),
+    twoDigits(time.getMonth() + 1),
+    twoDigits(time.getDate()),
+  ].join('-');
+  return `Bild ${date} ${twoDigits(time.getHours())}${twoDigits(time.getMinutes())}`;
+}
 
 /** An image file in a note folder. */
 export interface NoteImage {
@@ -375,7 +417,7 @@ export async function readNoteImage(
 }
 
 function imageTypeOf(path: string): string | undefined {
-  return imageTypes[extname(path).toLowerCase()];
+  return imageTypeOfExtension(extname(path).slice(1));
 }
 
 /** Whether `path` lies in `folder`, at any depth. */

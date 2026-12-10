@@ -10,6 +10,8 @@ import {
 } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
+import type { NoteImageData } from '../../../shared/api';
+import { imageExtensionOfType } from '../../../shared/note-images';
 import { imageDisplay, linkOpening, livePreview, type ImageDisplay } from './live-preview';
 
 /** What the workspace can do with the editor besides giving it content. */
@@ -38,6 +40,12 @@ interface Props {
    * the Markdown writes it. Without it, links open nothing.
    */
   onOpenLink?: (destination: string) => void;
+  /**
+   * The reader pasted an image with no text beside it in the clipboard, e.g. a screenshot. Resolves
+   * to the Markdown that goes on a line of its own where the cursor is then, as one input the
+   * reader can undo; `undefined` to insert nothing. Without it, pasting an image inserts nothing.
+   */
+  onPasteImage?: (image: NoteImageData) => Promise<string | undefined>;
   ref?: Ref<NoteEditorHandle>;
 }
 
@@ -54,6 +62,7 @@ export function NoteEditor({
   showImage,
   onChange,
   onOpenLink,
+  onPasteImage,
   ref,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -61,9 +70,9 @@ export function NoteEditor({
   // Where `showImage` goes in the editor, so that a new one replaces it without a new editor.
   const images = useRef(new Compartment());
   // The latest props for the editor's callbacks and for creating it, without recreating it.
-  const latest = useRef({ content, showImage, onChange, onOpenLink });
+  const latest = useRef({ content, showImage, onChange, onOpenLink, onPasteImage });
   useLayoutEffect(() => {
-    latest.current = { content, showImage, onChange, onOpenLink };
+    latest.current = { content, showImage, onChange, onOpenLink, onPasteImage };
   });
 
   useImperativeHandle(ref, () => ({ focus: () => view.current?.focus() }), []);
@@ -80,6 +89,28 @@ export function NoteEditor({
           images.current.of(imagesShown(latest.current.showImage)),
           linkOpening.of((destination) => {
             latest.current.onOpenLink?.(destination);
+          }),
+          EditorView.domEventHandlers({
+            paste(event, pastedInto) {
+              const { onPasteImage: pasteImage } = latest.current;
+              if (pasteImage === undefined || pastedInto.state.readOnly) return false;
+              const image = imageAlone(event.clipboardData);
+              // Anything else is pasted as CodeMirror does it: text as plain text.
+              if (image === undefined) return false;
+              event.preventDefault();
+              void image
+                .then(pasteImage)
+                .then((markdown) => {
+                  // The editor may be gone, e.g. because another note opened meanwhile.
+                  if (markdown !== undefined && view.current === pastedInto) {
+                    insertOnOwnLine(pastedInto, markdown);
+                  }
+                })
+                .catch((error: unknown) => {
+                  console.error('Pasting an image failed:', error);
+                });
+              return true;
+            },
           }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) return;
@@ -112,6 +143,42 @@ export function NoteEditor({
   }, [showImage]);
 
   return <div className="editor" ref={host} />;
+}
+
+/**
+ * The image in the clipboard data of a paste, as a note can show it, if there is no text beside it:
+ * text always goes first, e.g. when copying from a web page holds both. `undefined` otherwise.
+ */
+function imageAlone(data: DataTransfer | null): Promise<NoteImageData> | undefined {
+  if (data?.getData('text/plain') !== '') return undefined;
+  for (const item of data.items) {
+    const extension = imageExtensionOfType(item.type);
+    const file = item.kind === 'file' && extension !== undefined ? item.getAsFile() : null;
+    if (extension !== undefined && file !== null) {
+      return file.arrayBuffer().then((bytes) => ({ content: new Uint8Array(bytes), extension }));
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Inserts text on a line of its own in place of the selection, as one input the reader can undo.
+ * The cursor goes to the start of the line after it, a new empty one at the end of the note, so
+ * that the live preview shows what the text embeds at once.
+ */
+function insertOnOwnLine(view: EditorView, text: string): void {
+  const { doc, selection } = view.state;
+  const { from, to } = selection.main;
+  const before = from === doc.lineAt(from).from ? '' : '\n';
+  const lineAfter = to === doc.lineAt(to).to && doc.lineAt(to).number < doc.lines;
+  // A line that follows anyway needs no line break of its own.
+  const insert = lineAfter ? `${before}${text}` : `${before}${text}\n`;
+  view.dispatch({
+    changes: { from, to, insert },
+    selection: { anchor: from + insert.length + (lineAfter ? 1 : 0) },
+    scrollIntoView: true,
+    userEvent: 'input.paste',
+  });
 }
 
 function imagesShown(showImage: ((destination: string) => ImageDisplay) | undefined): Extension {

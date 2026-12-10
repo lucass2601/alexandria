@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isSameName } from '../../shared/portable-names';
 
@@ -24,35 +24,78 @@ export async function writeFileAtomically(path: string, content: string | Uint8A
  * taken. Gives the path of the new folder.
  */
 export async function createFolderWithFreeName(parent: string, name: string): Promise<string> {
-  return createFolderWithFirstFreeName(parent, numbered(name));
+  return createFolderWithFirstFreeName(parent, numberedNames(name));
 }
 
-function* numbered(name: string): Generator<string> {
-  yield name;
-  for (let number = 2; ; number++) yield `${name} (${String(number)})`;
+/**
+ * A name, then the same name with a running number `(2)`, `(3)` … before the extension, e.g.
+ * `Bild.png`, `Bild (2).png`; for trying them until one is free. Never ends.
+ */
+export function* numberedNames(name: string, extension = ''): Generator<string> {
+  yield name + extension;
+  for (let number = 2; ; number++) yield `${name} (${String(number)})${extension}`;
 }
 
 /**
  * Creates an empty folder in `parent` with the first of the names that is free, and gives its
- * path. A name is taken by any entry of `parent` with that name in any letter case or Unicode
- * form: the folder may be synced to a machine whose file system does not tell them apart.
+ * path. A name is taken as {@link createWithFirstFreeName} says.
  */
 export async function createFolderWithFirstFreeName(
   parent: string,
   names: Iterable<string>,
 ): Promise<string> {
+  return createWithFirstFreeName(parent, names, async (folder) => {
+    await mkdir(folder);
+  });
+}
+
+/**
+ * Creates a file in `parent` with the first of the names that is free, and gives its path. Never
+ * overwrites a file, also not one created at the same time. If writing fails, no half file is
+ * left behind.
+ */
+export async function createFileWithFirstFreeName(
+  parent: string,
+  names: Iterable<string>,
+  content: Uint8Array,
+): Promise<string> {
+  return createWithFirstFreeName(parent, names, async (file) => {
+    // `wx`: only a file that is not there yet, so that nothing is ever overwritten.
+    const handle = await open(file, 'wx');
+    try {
+      await handle.writeFile(content);
+      await handle.close();
+    } catch (error) {
+      await handle.close().catch(() => undefined);
+      await rm(file, { force: true });
+      throw error;
+    }
+  });
+}
+
+/**
+ * Creates an entry in `parent` with the first of the names that is free, and gives its path. A
+ * name is taken by any entry of `parent` with that name in any letter case or Unicode form: the
+ * folder may be synced to a machine whose file system does not tell them apart. `create` must fail
+ * with `EEXIST` if the entry is there, e.g. created at the same time: the next name is tried then.
+ */
+async function createWithFirstFreeName(
+  parent: string,
+  names: Iterable<string>,
+  create: (path: string) => Promise<void>,
+): Promise<string> {
   const taken = await readdir(parent);
   for (const name of names) {
     if (taken.some((entry) => isSameName(entry, name))) continue;
-    const folder = join(parent, name);
+    const path = join(parent, name);
     try {
-      await mkdir(folder);
-      return folder;
+      await create(path);
+      return path;
     } catch (error) {
       if (!hasErrorCode(error, 'EEXIST')) throw error;
     }
   }
-  throw new Error(`No free name for a folder in ${parent}`);
+  throw new Error(`No free name in ${parent}`);
 }
 
 /** Creates the folder unless it exists. Never creates the folder it lies in. */

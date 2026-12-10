@@ -146,6 +146,7 @@ export function createAppApi(
     openNote: (bookId, note) => library.openNote(bookId, note),
     saveNote: (bookId, note, content, expectedVersion) =>
       library.saveNote(bookId, note, content, expectedVersion),
+    createNoteImage: (bookId, folder, image) => library.createNoteImage(bookId, folder, image),
 
     watchNoteFolder: (bookId) =>
       watchingChange(async () => {

@@ -224,6 +224,28 @@ export type NoteSaving =
   /** The note is gone, e.g. deleted or moved outside Alexandria. It was not created again. */
   | { status: 'notFound' };
 
+/**
+ * An image as data, e.g. pasted from the clipboard, to become a file in the note folder.
+ */
+export interface NoteImageData {
+  /** The bytes of the image file, as they are written. */
+  content: Uint8Array;
+  /** The extension of the image file, without the dot, e.g. `png`. */
+  extension: string;
+}
+
+/** Result of creating an image file in the note folder of a book. */
+export type NoteImageCreation =
+  /** The image file is at `path`. */
+  | { status: 'created'; path: NotePath }
+  /** The data is of a type a note cannot show. Nothing was written. */
+  | { status: 'notAnImage' }
+  /**
+   * Writing failed, e.g. because the folder is read-only or gone. Nothing was written: no half
+   * file is left behind.
+   */
+  | { status: 'writeFailed' };
+
 /** A change in the watched note folder of a book, made outside Alexandria. */
 export type NoteFolderChange =
   /** Something in the note folder changed; the note tree may look different now. */
@@ -345,6 +367,16 @@ export interface AlexandriaApi {
     expectedVersion: NoteVersion,
   ): Promise<NoteSaving>;
   /**
+   * Creates an image file from data (e.g. pasted from the clipboard) in a folder of the note folder
+   * of the book opened for reading: `Bild <JJJJ-MM-TT HHMM>.<extension>`, with ` (2)`, ` (3)` … if
+   * the name is taken. Never overwrites a file.
+   */
+  createNoteImage(
+    bookId: string,
+    folder: NotePath,
+    image: NoteImageData,
+  ): Promise<NoteImageCreation>;
+  /**
    * Watches the note folder of a book and reports its changes through
    * {@link AlexandriaEvents.onNoteFolderChange}, until another note folder is watched or watching
    * stops.
@@ -416,6 +448,7 @@ export const alexandriaApiMethods = [
   'trashNoteTreeEntry',
   'openNote',
   'saveNote',
+  'createNoteImage',
   'watchNoteFolder',
   'stopWatchingNoteFolder',
   'showNoteTreeMenu',

@@ -38,3 +38,26 @@ function decoded(path: string): string {
     return path;
   }
 }
+
+/**
+ * The Markdown that embeds an image lying in the folder of the note, by its file name:
+ * `![Bild 2026-12-10 1430](Bild%202026-12-10%201430.png)`. The description is the name without
+ * extension; the destination is the name with spaces and other characters Markdown or
+ * {@link linkTargetOf} would misread percent-encoded, as in links between notes.
+ */
+export function imageMarkdownFor(fileName: string): string {
+  const description = fileName.replace(/\.[^.]*$/, '').replace(/[\\[\]]/g, '\\$&');
+  return `![${description}](${linkDestinationOf(fileName)})`;
+}
+
+/** Characters a link destination must not hold as they are: they end it or change its meaning. */
+const unsafeInDestination = /[\s%()<>[\]\\#?`\p{Cc}]/gu;
+
+/** A path as the destination of a Markdown link, with unsafe characters percent-encoded. */
+function linkDestinationOf(path: string): string {
+  return path.replace(unsafeInDestination, (character) =>
+    [...new TextEncoder().encode(character)]
+      .map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)
+      .join(''),
+  );
+}

@@ -10,6 +10,8 @@ import type {
   ExistingLibraryOpening,
   NewLibraryCreation,
   NoteFolderChange,
+  NoteImageCreation,
+  NoteImageData,
   NoteOpening,
   NotePath,
   NoteSaving,
@@ -219,6 +221,20 @@ export interface Library {
    * link (symlink) leading out of it, nor anything of another book.
    */
   readNoteImage(bookId: string, image: NotePath): Promise<notes.NoteImage | undefined>;
+  /**
+   * Creates an image file from data (e.g. pasted from the clipboard) in a folder of the note tree of
+   * the book opened for reading (the one {@link openBook} opened last), named after the time on the
+   * clock: `Bild 2026-12-10 1430.png`, with ` (2)`, ` (3)` … if the name is taken in any letter
+   * case. Never overwrites a file, also not one created at the same time, and never leaves a half
+   * file behind. Refuses data of a type a note cannot show, a folder that is gone (also the whole
+   * note folder, which is not created again) and one a link (symlink) leads out of the note folder.
+   * Fails for another book and for paths that are no folder of the tree.
+   */
+  createNoteImage(
+    bookId: string,
+    folder: NotePath,
+    image: NoteImageData,
+  ): Promise<NoteImageCreation>;
   /**
    * Where an entry of a book's note tree lies on this machine, for showing it in the file
    * explorer: a note, a subfolder, or the note folder itself (`''`). `undefined` if it is gone or
@@ -745,6 +761,16 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       const noteFolder = await existingNoteFolderOf(await openLibraryPath(), bookId);
       if (noteFolder === undefined) return undefined;
       return notes.readNoteImage(noteFolder, image);
+    },
+
+    async createNoteImage(bookId, folder, image) {
+      if (bookId !== bookOpenedForReading) {
+        throw new Error(`The book is not opened for reading: ${bookId}`);
+      }
+      // Pasting an image never creates a note folder the reader deleted.
+      const noteFolder = await existingNoteFolderOf(await openLibraryPath(), bookId);
+      if (noteFolder === undefined) return { status: 'writeFailed' };
+      return notes.createImage(noteFolder, folder, image, clock.now());
     },
 
     async watchNoteFolder(bookId, onChange) {
