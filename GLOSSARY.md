@@ -37,7 +37,7 @@ _Code_: `readingProgress`
 _Avoid_: Lesezeichen, Position
 
 **App-Datenordner**:
-Der Ordner des Systems, in dem Alexandria ablegt, was nur diesen Rechner betrifft und nie synchronisiert wird: welche **Bibliothek** geöffnet ist, wie breit der Leser den **Arbeitsbereich** gezogen hat, welche Ordner im **Notizbaum** eines **Buchs** zugeklappt sind (pro **Buch-ID**), und die lokalen Kopien der **Bücher**.
+Der Ordner des Systems, in dem Alexandria ablegt, was nur diesen Rechner betrifft und nie synchronisiert wird: welche **Bibliothek** geöffnet ist, wie breit der Leser den **Arbeitsbereich** gezogen hat, welche Ordner im **Notizbaum** eines **Buchs** zugeklappt sind (pro **Buch-ID**), ob die Rechtschreibprüfung im Editor an ist (zu Beginn an), und die lokalen Kopien der **Bücher**.
 _Code_: `appData`
 _Avoid_: Profil, Cache, Einstellungsordner
 
@@ -79,7 +79,7 @@ _Code_: `selected`
 _Avoid_: Fokus, Markierung
 
 **Namensregeln** (im **Notizbaum**):
-Was ein Name für eine **Notiz** oder einen Unterordner sein darf, beim Anlegen, Umbenennen und Verschieben gleich: nicht leer, ohne `/ \ : * ? " < > |` und Steuerzeichen, kein unter Windows reservierter Name, kein Punkt am Ende und keiner am Anfang (sonst wäre der Eintrag unsichtbar). Grund: Die **Bibliothek** wird zwischen Windows und macOS synchronisiert (ADR 0008). Ein Name ist **vergeben**, wenn ein anderer Eintrag im selben Ordner ihn ohne Beachtung der Groß- und Kleinschreibung trägt; Alexandria nummeriert dann nie still um und überschreibt nie. Die Endung `.md` gehört nicht zum Namen, den der Nutzer sieht und tippt.
+Was ein Name für eine **Notiz** oder einen Unterordner sein darf, beim Anlegen, Umbenennen und Verschieben gleich: nicht leer, ohne `/ \ : * ? " < > |` und Steuerzeichen, kein unter Windows reservierter Name, kein Punkt am Ende und keiner am Anfang (sonst wäre der Eintrag unsichtbar). Grund: Die **Bibliothek** wird zwischen Windows und macOS synchronisiert (ADR 0008). Ein Name ist **vergeben**, wenn ein anderer Eintrag im selben Ordner ihn ohne Beachtung der Groß- und Kleinschreibung trägt; Alexandria nummeriert dann nie still um und überschreibt nie. Anders bei Namen, die Alexandria selbst vergibt, etwa für ein eingefügtes Bild (`Bild 2026-12-10 1430.png`): Ist der Name vergeben, hängt Alexandria ` (2)`, ` (3)` usw. an. Die Endung `.md` gehört nicht zum Namen, den der Nutzer sieht und tippt.
 _Code_: `noteFileName`, `subfolderName`, `isSameName`
 _Avoid_: Dateinamen-Validierung
 
@@ -99,7 +99,7 @@ _Code_: `drawer`
 _Avoid_: Overlay, Popover
 
 **Live-Vorschau**:
-Wie der Editor eine **Notiz** zeigt: formatiert, die Markdown-Zeichen nur in den Zeilen, in denen der Nutzer gerade schreibt (Cursor oder Auswahl, solange der Editor den Fokus hat); bei Zitaten und Codeblöcken im ganzen Block. Sie ändert nur die Darstellung, nie den Text der Datei (ADR 0014). Den Text ändert nur der Nutzer, auch mit einem Klick auf eine Checkbox (`- [ ]` wird `- [x]`): eine Eingabe wie jede andere, rückgängig zu machen. Tabellen bleiben Quelltext.
+Wie der Editor eine **Notiz** zeigt: formatiert, die Markdown-Zeichen nur in den Zeilen, in denen der Nutzer gerade schreibt (Cursor oder Auswahl, solange der Editor den Fokus hat); bei Zitaten, Codeblöcken und Tabellen im ganzen Block. Sie ändert nur die Darstellung, nie den Text der Datei (ADR 0014). Den Text ändert nur der Nutzer, auch mit einem Klick auf eine Checkbox (`- [ ]` wird `- [x]`): eine Eingabe wie jede andere, rückgängig zu machen. Tabellen erscheinen als Raster mit Kopfzeile und der Spaltenausrichtung aus dem Markdown; ist eine breiter als der Editor, scrollt sie waagerecht.
 _Code_: `livePreview`
 _Avoid_: WYSIWYG, Vorschaumodus, Rendern
 
@@ -127,6 +127,11 @@ _Avoid_: Wikilink, Verweis, Textreferenz
 Ein Verweis aus einer **Notiz** auf genau eine Stelle in einem **Buch**.
 _Code_: `textReference`
 _Avoid_: Link, Zitat, Begriff
+
+**Anmerkung** _(nach dem MVP)_:
+Eine Textstelle in einem **Buch** mit einem kurzen eigenen Text. Der Buchtext hebt sie hervor, und eine Liste pro **Buch** führt zu ihr. Sie liegt in der **Bibliothek**, ist aber anders als eine **Notiz** keine Datei im **Notizordner**.
+_Code_: `annotation`
+_Avoid_: Lesezeichen, Kommentar, Notiz
 
 **Markierung** _(nach dem MVP)_:
 Eine farbig hervorgehobene Textstelle in einem **Buch**, ohne eigenen Text.
