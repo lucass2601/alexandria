@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, open, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  open,
+  readdir,
+  rename,
+  rm,
+  rmdir,
+  writeFile,
+  type FileHandle,
+} from 'node:fs/promises';
 import { join } from 'node:path';
 import { isSameName } from '../../shared/portable-names';
 
@@ -59,15 +68,49 @@ export async function createFileWithFirstFreeName(
   names: Iterable<string>,
   content: Uint8Array,
 ): Promise<string> {
-  return createWithFirstFreeName(parent, names, async (file) => {
+  return createWrittenFileWithFirstFreeName(parent, names, (file) => file.writeFile(content));
+}
+
+/**
+ * Copies the file at `source` into `parent` with the first of the names that is free, and gives
+ * the path of the copy. Copies piece by piece, so a file of any size fits. Never overwrites a file,
+ * also not one created at the same time. If copying fails, no half file is left behind; if
+ * `source` is no file that can be read, nothing is created at all.
+ */
+export async function copyFileWithFirstFreeName(
+  parent: string,
+  names: Iterable<string>,
+  source: string,
+): Promise<string> {
+  const original = await open(source, 'r');
+  try {
+    if (!(await original.stat()).isFile()) throw new Error(`Not a file: ${source}`);
+    return await createWrittenFileWithFirstFreeName(parent, names, (copy) =>
+      copy.writeFile(original.createReadStream({ start: 0, autoClose: false })),
+    );
+  } finally {
+    await original.close();
+  }
+}
+
+/**
+ * Creates a file in `parent` with the first of the names that is free, lets `write` fill it, and
+ * gives its path. If writing fails, the file is removed again.
+ */
+async function createWrittenFileWithFirstFreeName(
+  parent: string,
+  names: Iterable<string>,
+  write: (file: FileHandle) => Promise<void>,
+): Promise<string> {
+  return createWithFirstFreeName(parent, names, async (path) => {
     // `wx`: only a file that is not there yet, so that nothing is ever overwritten.
-    const handle = await open(file, 'wx');
+    const file = await open(path, 'wx');
     try {
-      await handle.writeFile(content);
-      await handle.close();
+      await write(file);
+      await file.close();
     } catch (error) {
-      await handle.close().catch(() => undefined);
-      await rm(file, { force: true });
+      await file.close().catch(() => undefined);
+      await rm(path, { force: true });
       throw error;
     }
   });

@@ -8,3 +8,15 @@
 - Also fixed flaky add-book test: test EPUBs now fixed ZIP mtime.
 - Files: src/main/library/{files,notes,library}.ts, create-note-image.test.ts, src/main/app-api.ts, src/shared/{api,note-images}.ts, renderer workspace/{NoteEditor,Workspace}.tsx, note-links.ts, e2e/{images.ts,paste-image.spec.ts,note-images.spec.ts}, test-support/epub.ts.
 - Next: drag-in ticket can reuse numberedNames/createFileWithFirstFreeName, imageNameAt, imageMarkdownFor, insertOnOwnLine (needs drop position instead of selection).
+
+## #44 Bilddateien in den Editor ziehen — done
+- Library op `adoptNoteImageFile(bookId, folder, file)` → same result type as createNoteImage (`created {path}` | `notAnImage` | `writeFailed`). Only book opened for reading (else throws), folder via `pathIn` (throws outside/hidden), file must be absolute (else throws). notes.ts `adoptImageFile`.
+- Name: original name if `isEntryName` (new in shared/note-tree-names.ts: naming rules on the name as is, no trim), numbered ` (2)` before the original extension; else `Bild JJJJ-MM-TT HHMM.<ext lowercased>`. Already in folder (realpath(dirname(file)) === real folder, name keeps rules) → no copy, just path. Hidden file in folder → copied as Bild ….
+- files.ts: `copyFileWithFirstFreeName` (opens source first, must be a file, else nothing created; streams via `FileHandle.writeFile(readStream)`, no size limit). Shared `createWrittenFileWithFirstFreeName` with createFileWithFirstFreeName. Note: `pipeline` into `createWriteStream({autoClose:false})` hangs (no 'close'), don't use.
+- notes.ts `realFolderIn` shared by createImage/adoptImageFile (symlink-out check).
+- Preload: new `AlexandriaFiles.pathOfFile(file)` = `webUtils.getPathForFile` ('' for files without path → renderer treats as failed).
+- Editor: `onDropFiles` prop; drop handler only when dataTransfer has files (text drags stay CodeMirror's), always preventDefault (CM would insert file contents as text); cursor set to posAtCoords at drop, then `insertOnOwnLine(links.join('\n'))` once → one undo step.
+- Workspace.dropFiles: sequential per file (order = system order), notices: „‚x.pdf‘ ist kein Bild und wurde nicht eingefügt.“ / „N Dateien sind keine Bilder …“ plus „Das Bild konnte nicht eingefügt werden.“ on writeFailed, joined. Conflict/other note opened → nothing inserted; removed note is readOnly → nothing.
+- e2e/drop-images.spec.ts: files via hidden `<input type=file>` + setInputFiles (gives real paths), DataTransfer handle, `locator.dispatchEvent('drop', {dataTransfer, clientX, clientY})`. DOM code as structural-typed functions (e2e has no DOM lib).
+- Files: src/main/library/{files,notes,library}.ts, adopt-note-image-file.test.ts, src/main/app-api.ts, src/shared/{api,note-tree-names}.ts, src/preload/index.ts, renderer env.d.ts, workspace/{NoteEditor,Workspace}.tsx, e2e/drop-images.spec.ts.
+- QA by hand: real drag from Explorer/Finder (dragover acceptance, drop position), not testable here.

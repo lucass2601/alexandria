@@ -318,23 +318,64 @@ export function Workspace({
   async function pasteImage(image: NoteImageData): Promise<string | undefined> {
     const pastedInto = latestNote.current;
     if (pastedInto === undefined || pastedInto.status === 'conflict') return undefined;
-    let creation: NoteImageCreation;
-    try {
-      creation = await window.alexandria.createNoteImage(bookId, folderOf(pastedInto.path), image);
-    } catch (error) {
-      console.error('Creating a pasted image failed:', error);
-      creation = { status: 'writeFailed' };
-    }
+    const creation = await imageCreation(() =>
+      window.alexandria.createNoteImage(bookId, folderOf(pastedInto.path), image),
+    );
     if (creation.status !== 'created') {
       showEditorNotice(imageNotPastedNotice);
       return undefined;
     }
-    // A conflict came up, or another note opened, meanwhile: the image stays where it is.
-    const now = latestNote.current;
-    if (now === undefined || now.status === 'conflict' || now.path !== pastedInto.path) {
-      return undefined;
+    return isStillOpenToEdit(pastedInto.path)
+      ? imageMarkdownFor(entryNameOf(creation.path))
+      : undefined;
+  }
+
+  /**
+   * Takes the files the reader dropped on the editor into the folder of the open note, one after
+   * the other in the order the system gives them, and gives the Markdown that embeds each, in that
+   * order. Files that are no images are refused, and the reader is told, as when taking an image
+   * fails; the others go in all the same. Nothing is taken in a conflict.
+   */
+  async function dropFiles(files: readonly File[]): Promise<string[]> {
+    const droppedInto = latestNote.current;
+    if (droppedInto === undefined || droppedInto.status === 'conflict') return [];
+    const embedded: string[] = [];
+    const refused: string[] = [];
+    let failed = false;
+    for (const file of files) {
+      const path = window.alexandria.pathOfFile(file);
+      const creation: NoteImageCreation =
+        path === ''
+          ? { status: 'writeFailed' } // Lies nowhere on this machine, so there is nothing to copy.
+          : await imageCreation(() =>
+              window.alexandria.adoptNoteImageFile(bookId, folderOf(droppedInto.path), path),
+            );
+      switch (creation.status) {
+        case 'created':
+          embedded.push(imageMarkdownFor(entryNameOf(creation.path)));
+          break;
+        case 'notAnImage':
+          refused.push(file.name);
+          break;
+        case 'writeFailed':
+          failed = true;
+      }
     }
-    return imageMarkdownFor(entryNameOf(creation.path));
+    const notices = [
+      ...(refused.length > 0 ? [notAnImageNotice(refused)] : []),
+      ...(failed ? [imageNotPastedNotice] : []),
+    ];
+    if (notices.length > 0) showEditorNotice(notices.join(' '));
+    return isStillOpenToEdit(droppedInto.path) ? embedded : [];
+  }
+
+  /**
+   * Whether the note at `path` is still open and the reader can type in it: no conflict came up,
+   * and no other note opened, while an image was being created.
+   */
+  function isStillOpenToEdit(path: NotePath): boolean {
+    const now = latestNote.current;
+    return now !== undefined && now.status !== 'conflict' && now.path === path;
   }
 
   function clickInTree(target: NoteTreeTarget) {
@@ -583,6 +624,7 @@ export function Workspace({
               onChange={edit}
               onOpenLink={openLink}
               onPasteImage={pasteImage}
+              onDropFiles={dropFiles}
             />
             {note.status === 'conflict' && (
               <ConflictDialog
@@ -660,6 +702,23 @@ function imageOfNote(
     case 'url':
       return { kind: 'source' };
   }
+}
+
+/** Creates an image file in the note folder; a failed call counts as failed writing. */
+async function imageCreation(create: () => Promise<NoteImageCreation>): Promise<NoteImageCreation> {
+  try {
+    return await create();
+  } catch (error) {
+    console.error('Creating an image in the note folder failed:', error);
+    return { status: 'writeFailed' };
+  }
+}
+
+/** That files the reader dropped on the editor are no images, and did not go in. */
+function notAnImageNotice(names: readonly string[]): string {
+  return names.length === 1
+    ? `‚${names[0] ?? ''}‘ ist kein Bild und wurde nicht eingefügt.`
+    : `${String(names.length)} Dateien sind keine Bilder und wurden nicht eingefügt.`;
 }
 
 /** A notice that shows for a moment, e.g. that the note of a link is not found. */

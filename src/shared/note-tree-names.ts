@@ -38,6 +38,14 @@ export function subfolderName(typed: string): EntryNaming {
   return problem === undefined ? { status: 'valid', name } : { status: 'invalid', problem };
 }
 
+/**
+ * Whether a name, as it is, keeps to the naming rules of the note tree, e.g. the name of a file
+ * Alexandria copies into the note folder.
+ */
+export function isEntryName(name: string): boolean {
+  return entryNameProblem(name) === undefined;
+}
+
 /** Whether a file is a note by its name: a Markdown file, `.md` in any case. */
 export function isNoteName(name: string): boolean {
   return name.toLowerCase().endsWith(noteExtension);

@@ -377,6 +377,14 @@ export interface AlexandriaApi {
     image: NoteImageData,
   ): Promise<NoteImageCreation>;
   /**
+   * Takes an image file of the reader (e.g. dragged in from the file explorer), given by its
+   * absolute path (see {@link AlexandriaFiles.pathOfFile}), into a folder of the note folder of the
+   * book opened for reading: copies it under its own name, with ` (2)`, ` (3)` … if the name is
+   * taken, or `Bild <JJJJ-MM-TT HHMM>.<extension>` if its name breaks the naming rules. A file
+   * that lies in the folder already is not copied. The original stays; nothing is overwritten.
+   */
+  adoptNoteImageFile(bookId: string, folder: NotePath, file: string): Promise<NoteImageCreation>;
+  /**
    * Watches the note folder of a book and reports its changes through
    * {@link AlexandriaEvents.onNoteFolderChange}, until another note folder is watched or watching
    * stops.
@@ -449,6 +457,7 @@ export const alexandriaApiMethods = [
   'openNote',
   'saveNote',
   'createNoteImage',
+  'adoptNoteImageFile',
   'watchNoteFolder',
   'stopWatchingNoteFolder',
   'showNoteTreeMenu',
@@ -475,6 +484,15 @@ export function apiChannel(method: AlexandriaApiMethod): string {
  * reader canceled.
  */
 export type CloseAnswer = 'close' | 'cancel';
+
+/** What the preload script tells the renderer about files the reader gives it. */
+export interface AlexandriaFiles {
+  /**
+   * Where a file the reader dragged into the window lies on this machine, as an absolute path;
+   * `''` for a file that lies nowhere, e.g. one made in the window.
+   */
+  pathOfFile(file: File): string;
+}
 
 /** What the renderer learns from the main process, beside the API methods. */
 export interface AlexandriaEvents {

@@ -46,6 +46,13 @@ interface Props {
    * reader can undo; `undefined` to insert nothing. Without it, pasting an image inserts nothing.
    */
   onPasteImage?: (image: NoteImageData) => Promise<string | undefined>;
+  /**
+   * The reader dropped files on the editor, e.g. from the file explorer. Resolves to the Markdown
+   * for each file that went in, in order; each goes on a line of its own where the files were
+   * dropped, all together as one input the reader can undo. Without it, dropping files inserts
+   * nothing.
+   */
+  onDropFiles?: (files: readonly File[]) => Promise<string[]>;
   ref?: Ref<NoteEditorHandle>;
 }
 
@@ -63,6 +70,7 @@ export function NoteEditor({
   onChange,
   onOpenLink,
   onPasteImage,
+  onDropFiles,
   ref,
 }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -70,9 +78,9 @@ export function NoteEditor({
   // Where `showImage` goes in the editor, so that a new one replaces it without a new editor.
   const images = useRef(new Compartment());
   // The latest props for the editor's callbacks and for creating it, without recreating it.
-  const latest = useRef({ content, showImage, onChange, onOpenLink, onPasteImage });
+  const latest = useRef({ content, showImage, onChange, onOpenLink, onPasteImage, onDropFiles });
   useLayoutEffect(() => {
-    latest.current = { content, showImage, onChange, onOpenLink, onPasteImage };
+    latest.current = { content, showImage, onChange, onOpenLink, onPasteImage, onDropFiles };
   });
 
   useImperativeHandle(ref, () => ({ focus: () => view.current?.focus() }), []);
@@ -108,6 +116,30 @@ export function NoteEditor({
                 })
                 .catch((error: unknown) => {
                   console.error('Pasting an image failed:', error);
+                });
+              return true;
+            },
+            drop(event, droppedOn) {
+              const files = [...(event.dataTransfer?.files ?? [])];
+              // Anything else, e.g. text dragged within the note, CodeMirror moves as it does.
+              if (files.length === 0) return false;
+              // Never as CodeMirror would do it: it inserts the content of files as text.
+              event.preventDefault();
+              const { onDropFiles: dropFiles } = latest.current;
+              if (dropFiles === undefined || droppedOn.state.readOnly) return true;
+              // The cursor goes where the files were dropped; the Markdown goes where it is then.
+              const at = droppedOn.posAtCoords({ x: event.clientX, y: event.clientY });
+              if (at !== null) droppedOn.dispatch({ selection: { anchor: at } });
+              droppedOn.focus();
+              void dropFiles(files)
+                .then((markdown) => {
+                  // The editor may be gone, e.g. because another note opened meanwhile.
+                  if (markdown.length > 0 && view.current === droppedOn) {
+                    insertOnOwnLine(droppedOn, markdown.join('\n'));
+                  }
+                })
+                .catch((error: unknown) => {
+                  console.error('Dropping files failed:', error);
                 });
               return true;
             },
@@ -162,9 +194,9 @@ function imageAlone(data: DataTransfer | null): Promise<NoteImageData> | undefin
 }
 
 /**
- * Inserts text on a line of its own in place of the selection, as one input the reader can undo.
- * The cursor goes to the start of the line after it, a new empty one at the end of the note, so
- * that the live preview shows what the text embeds at once.
+ * Inserts text on a line of its own in place of the selection, as one input the reader can undo;
+ * text of several lines stays together. The cursor goes to the start of the line after it, a new
+ * empty one at the end of the note, so that the live preview shows what the text embeds at once.
  */
 function insertOnOwnLine(view: EditorView, text: string): void {
   const { doc, selection } = view.state;

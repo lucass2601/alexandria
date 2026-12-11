@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import {
   alexandriaApiMethods,
   apiChannel,
@@ -10,6 +10,7 @@ import {
   saveRequestedChannel,
   type AlexandriaApi,
   type AlexandriaEvents,
+  type AlexandriaFiles,
   type CloseAnswer,
   type NoteFolderChange,
   type NoteTreeMenuChoice,
@@ -91,4 +92,8 @@ const events: AlexandriaEvents = {
   },
 };
 
-contextBridge.exposeInMainWorld('alexandria', { ...api, ...events });
+const files: AlexandriaFiles = {
+  pathOfFile: (file) => webUtils.getPathForFile(file),
+};
+
+contextBridge.exposeInMainWorld('alexandria', { ...api, ...events, ...files });

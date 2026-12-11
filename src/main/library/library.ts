@@ -236,6 +236,19 @@ export interface Library {
     image: NoteImageData,
   ): Promise<NoteImageCreation>;
   /**
+   * Takes an image file of the reader (e.g. dragged in from the file explorer), given by its
+   * absolute path, into a folder of the note tree of the book opened for reading (the one
+   * {@link openBook} opened last). Copies it under its own name, with ` (2)`, ` (3)` … if the name
+   * is taken in any letter case; the original stays where it is. A name that breaks the naming
+   * rules gives the copy a name after the time on the clock, as {@link createNoteImage} does. A
+   * file that lies in the folder already is not copied. Never overwrites a file and never leaves a
+   * half file behind. Refuses files of a type a note cannot show (by extension), files that cannot
+   * be read, a folder that is gone (also the whole note folder, which is not created again) and one
+   * a link (symlink) leads out of the note folder. Fails for another book and for paths that are
+   * no folder of the tree.
+   */
+  adoptNoteImageFile(bookId: string, folder: NotePath, file: string): Promise<NoteImageCreation>;
+  /**
    * Where an entry of a book's note tree lies on this machine, for showing it in the file
    * explorer: a note, a subfolder, or the note folder itself (`''`). `undefined` if it is gone or
    * is no entry of the tree. Never creates a note folder the reader deleted.
@@ -771,6 +784,16 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       const noteFolder = await existingNoteFolderOf(await openLibraryPath(), bookId);
       if (noteFolder === undefined) return { status: 'writeFailed' };
       return notes.createImage(noteFolder, folder, image, clock.now());
+    },
+
+    async adoptNoteImageFile(bookId, folder, file) {
+      if (bookId !== bookOpenedForReading) {
+        throw new Error(`The book is not opened for reading: ${bookId}`);
+      }
+      // Dropping an image never creates a note folder the reader deleted.
+      const noteFolder = await existingNoteFolderOf(await openLibraryPath(), bookId);
+      if (noteFolder === undefined) return { status: 'writeFailed' };
+      return notes.adoptImageFile(noteFolder, folder, file, clock.now());
     },
 
     async watchNoteFolder(bookId, onChange) {

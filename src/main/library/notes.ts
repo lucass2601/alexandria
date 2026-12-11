@@ -18,6 +18,7 @@ import type {
 } from '../../shared/api';
 import {
   folderOf,
+  isEntryName,
   isInEntry,
   isNoteName,
   noteFileName,
@@ -27,6 +28,7 @@ import {
 import { imageTypeOfExtension } from '../../shared/note-images';
 import { isSameName } from '../../shared/portable-names';
 import {
+  copyFileWithFirstFreeName,
   createFileWithFirstFreeName,
   isFileNotFound,
   numberedNames,
@@ -347,14 +349,8 @@ export async function createImage(
   const folderPath = pathIn(noteFolder, folder);
   if (imageTypeOfExtension(image.extension) === undefined) return { status: 'notAnImage' };
   try {
-    // Where links lead in the end: the image must really land in the note folder.
-    const [realFolder, realNoteFolder] = await Promise.all([
-      realpath(folderPath),
-      realpath(noteFolder),
-    ]);
-    if (realFolder !== realNoteFolder && !isInside(realNoteFolder, realFolder)) {
-      return { status: 'writeFailed' };
-    }
+    const realFolder = await realFolderIn(noteFolder, folderPath);
+    if (realFolder === undefined) return { status: 'writeFailed' };
     const path = await createFileWithFirstFreeName(
       folderPath,
       numberedNames(imageNameAt(time), `.${image.extension.toLowerCase()}`),
@@ -366,6 +362,58 @@ export async function createImage(
     console.error('Creating an image in the note folder failed:', error);
     return { status: 'writeFailed' };
   }
+}
+
+/**
+ * Takes an image file of the reader (e.g. dragged in from the file explorer) into a folder of the
+ * note tree: copies it there under its own name, with ` (2)`, ` (3)` … if that name is taken in any
+ * letter case, and leaves the original where it is. A name that breaks the naming rules gives the
+ * copy a name after the time, as for {@link createImage}. A file that lies in the folder already,
+ * under a name that keeps to the rules, is not copied. Never overwrites a file and never leaves a
+ * half file behind. Refuses files of a type a note cannot show (by extension), files that cannot be
+ * read, and a folder that is gone or that a link (symlink) leads out of the note folder; fails for
+ * paths that are no folder of the tree, and for a file not given by its absolute path.
+ */
+export async function adoptImageFile(
+  noteFolder: string,
+  folder: NotePath,
+  file: string,
+  time: Date,
+): Promise<NoteImageCreation> {
+  const folderPath = pathIn(noteFolder, folder);
+  if (!isAbsolute(file)) throw new Error(`Not an absolute path: ${file}`);
+  const name = basename(file);
+  const extension = extname(name);
+  if (imageTypeOf(name) === undefined) return { status: 'notAnImage' };
+  try {
+    const realFolder = await realFolderIn(noteFolder, folderPath);
+    if (realFolder === undefined) return { status: 'writeFailed' };
+    const keepsName = isEntryName(name);
+    if (keepsName && (await realpath(dirname(file))) === realFolder) {
+      if (!(await stat(file)).isFile()) return { status: 'writeFailed' };
+      return { status: 'created', path: joinNotePath(folder, name) };
+    }
+    const names = keepsName
+      ? numberedNames(name.slice(0, -extension.length), extension)
+      : numberedNames(imageNameAt(time), extension.toLowerCase());
+    const path = await copyFileWithFirstFreeName(folderPath, names, file);
+    return { status: 'created', path: joinNotePath(folder, basename(path)) };
+  } catch (error) {
+    // E.g. a file gone or unreadable, a read-only folder, or one gone in the meantime.
+    console.error('Taking an image file into the note folder failed:', error);
+    return { status: 'writeFailed' };
+  }
+}
+
+/**
+ * Where a folder of the note folder really lies, after all links (symlinks) are followed;
+ * `undefined` if that is outside the note folder. Fails if the folder is gone.
+ */
+async function realFolderIn(noteFolder: string, folder: string): Promise<string | undefined> {
+  const [realFolder, realNoteFolder] = await Promise.all([realpath(folder), realpath(noteFolder)]);
+  return realFolder === realNoteFolder || isInside(realNoteFolder, realFolder)
+    ? realFolder
+    : undefined;
 }
 
 /** The name Alexandria gives an image it creates, without extension: `Bild 2026-12-10 1430`. */
