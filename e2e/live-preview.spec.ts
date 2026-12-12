@@ -159,10 +159,6 @@ const blocks = [
   '',
   '---',
   '',
-  '| Spalte | **Fett** |',
-  '|--------|----------|',
-  '| 1      | 2        |',
-  '',
   'Ende',
 ].join('\n');
 
@@ -187,10 +183,6 @@ const blocksShown = [
   '',
   // The rule shows instead of `---`.
   '',
-  '',
-  '| Spalte | **Fett** |',
-  '|--------|----------|',
-  '| 1      | 2        |',
   '',
   'Ende',
 ];
@@ -239,7 +231,7 @@ async function bulletStart(window: Page, line: number): Promise<number> {
   return (await boxOf(linesInEditor(window).nth(line).getByText('•'))).x;
 }
 
-test('lists, quotes, code blocks and rules appear formatted, and a table stays its Markdown', async () => {
+test('lists, quotes, code blocks and rules appear formatted', async () => {
   const { app, window, libraryPath } = await readNoteWithBlocks();
   await expectTextInEditor(window, blocksWithSource());
 
@@ -259,7 +251,7 @@ test('lists, quotes, code blocks and rules appear formatted, and a table stays i
     await expect(lines.nth(line)).not.toHaveCSS('border-left-width', '0px');
   }
   expect(await lines.nth(9).evaluate(textInsetOf)).toBeGreaterThan(
-    (await lines.nth(22).evaluate(textInsetOf)) + 10,
+    (await lines.nth(18).evaluate(textInsetOf)) + 10,
   );
 
   // A code block in a monospaced font on a background set off from the note.
@@ -267,18 +259,15 @@ test('lists, quotes, code blocks and rules appear formatted, and a table stays i
     await expect(lines.nth(line)).toHaveCSS('font-family', /monospace$/);
     await expect(lines.nth(line)).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   }
-  await expect(lines.nth(22)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await expect(lines.nth(18)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 
   // A rule as a line across the editor.
   const rule = lines.nth(16).locator('.cm-preview-rule');
   await expect(rule).toHaveCSS('border-top-style', 'solid');
-  expect((await boxOf(rule)).width).toBeGreaterThan((await boxOf(lines.nth(22))).width * 0.9);
-
-  // A table stays as it is in the file, formatting in its cells included.
-  await expect(lines.nth(18).getByText('**Fett**')).not.toHaveCSS('font-weight', '700');
+  expect((await boxOf(rule)).width).toBeGreaterThan((await boxOf(lines.nth(18))).width * 0.9);
 
   // Opening and looking at every block changes nothing in the file.
-  for (const line of [0, 2, 3, 6, 10, 13, 16, 19]) await lines.nth(line).click();
+  for (const line of [0, 2, 3, 6, 10, 13, 16]) await lines.nth(line).click();
   await editor(window).blur();
   expect(await noteFile(libraryPath, 'Blöcke.md')).toBe(blocks);
   await app.close();

@@ -20,3 +20,16 @@
 - e2e/drop-images.spec.ts: files via hidden `<input type=file>` + setInputFiles (gives real paths), DataTransfer handle, `locator.dispatchEvent('drop', {dataTransfer, clientX, clientY})`. DOM code as structural-typed functions (e2e has no DOM lib).
 - Files: src/main/library/{files,notes,library}.ts, adopt-note-image-file.test.ts, src/main/app-api.ts, src/shared/{api,note-tree-names}.ts, src/preload/index.ts, renderer env.d.ts, workspace/{NoteEditor,Workspace}.tsx, e2e/drop-images.spec.ts.
 - QA by hand: real drag from Explorer/Finder (dragover acceptance, drop position), not testable here.
+
+## #40 Tabellen als Raster — done
+- New workspace/table-grids.ts `tableGrids()`: StateField with one multi-line inline replace decoration per Table (inline, not `block`: so it also works behind `> ` and list markers; indentation before the table is swallowed). GridWidget.eq = same Markdown. Cells read from the syntax tree; empty cells have no node (gap between two TableDelimiter); excess cells dropped, short rows filled (GFM). Cell text = plain string so far.
+- New workspace/writing-in.ts: focus now in editor state (`editorFocus`, via EditorView.focusChangeEffect), `writingIn(state)` is the one rule for both the view plugin and the tables.
+- live-preview.ts view plugin skips `Table` nodes altogether: grid, or plain source (all characters, no styling) while writing in it.
+- Widget events: only mouse events reach the editor, not those on the scroll area itself (scroll bar), no keys (scroll area gets focus with Tab; Enter would otherwise edit the note). #41/#42: click on a cell now puts the cursor at start/end of the table (CodeMirror's posAtCoords); `openLinkClicked` uses posAtDOM, which inside the widget gives the widget's position, not the cell's. #42 needs cell ranges: `cellsOf` has them (child.from/to), not kept yet. Careful: eq by Markdown only means DOM is reused when the table moves → positions must be relative to the table start.
+- @codemirror/view 6.44.2 → 6.44.3 (own commit): 6.44.2 threw away measured line heights, clicks on/below a grid landed in the wrong line.
+- `.cm-content { min-width: 0 }`: else a wide grid widened the whole editor.
+- e2e/tables.spec.ts new; table removed from `blocks` in live-preview.spec.ts. grids(window) = getByRole('table') in the editor.
+- Known gaps, NOT fixed (need a decision/ticket):
+  1. Parser (@lezer/markdown `delimiterLine` regex): no table if the delimiter row has anything after its last `|`, be it a space or the `\r` of a CRLF file. So `|---|---|` tables in CRLF notes stay source (`---|---` without outer pipes works). Tried: Input wrapper reading `\r` as space → not enough (space fails too). Needs an own Table block parser or an upstream fix.
+  2. Older bug, images: image loading late does not make CodeMirror re-measure in a note shorter than the editor (requestMeasure only re-measures when the content height changes) → click on a line below the image lands in a later line.
+  3. Flaky unit tests, older than #40: note-folder-watch.test.ts loses a change now and then under load on Linux and times out (failed 2 full `npm run check` runs here, different tests; 22 quiet runs passed; reproduced on 904d0a4 without #40: 1 of 12 runs with all CPUs busy). Cause not found yet; Node's recursive watch on Linux is the suspect. Not touched, no timeouts raised.

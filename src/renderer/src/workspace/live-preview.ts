@@ -10,6 +10,8 @@ import {
   type ViewUpdate,
 } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
+import { tableGrids } from './table-grids';
+import { editorFocus, hasEditorFocus, writingIn } from './writing-in';
 
 /**
  * What the live preview can do to show one Markdown element (ADR 0014). It only changes how the
@@ -78,8 +80,8 @@ export const linkOpening = Facet.define<
 type ShowElement = (element: SyntaxNode, preview: ElementPreview, state: EditorState) => void;
 
 /**
- * The elements the live preview shows formatted. Everything else stays as it is in the file,
- * e.g. tables.
+ * The elements the live preview shows formatted, line by line. Tables span several lines and are
+ * shown as a whole ({@link tableGrids}). Everything else stays as it is in the file.
  */
 const shownElements: Readonly<Record<string, ShowElement>> = {
   ATXHeading1: atxHeading(1),
@@ -105,12 +107,6 @@ const shownElements: Readonly<Record<string, ShowElement>> = {
   HorizontalRule: horizontalRule,
 };
 
-/**
- * Elements that stay as they are in the file with everything they hold, e.g. a table with
- * formatting in its cells: the live preview does not show them yet (PRD #22).
- */
-const elementsShownAsSource: ReadonlySet<string> = new Set(['Table']);
-
 /** The class of a link's text; a click with Ctrl (Cmd on macOS) on it opens the link. */
 const linkClass = 'cm-preview-link';
 
@@ -122,7 +118,9 @@ const linkClass = 'cm-preview-link';
  */
 export function livePreview(): Extension {
   return [
+    editorFocus(),
     formatting(),
+    tableGrids(),
     EditorView.domEventHandlers({
       mousedown: (event, view) =>
         openLinkClicked(event, view) || toggleCheckboxClicked(event, view),
@@ -149,7 +147,7 @@ function formatting(): Extension {
         if (
           update.docChanged ||
           update.selectionSet ||
-          update.focusChanged ||
+          hasEditorFocus(update.startState) !== hasEditorFocus(update.state) ||
           update.viewportChanged ||
           syntaxTree(update.startState) !== syntaxTree(update.state) ||
           update.startState.facet(imageDisplay) !== update.state.facet(imageDisplay)
@@ -165,13 +163,14 @@ function formatting(): Extension {
 function previewOf(view: EditorView): DecorationSet {
   const { state } = view;
   const decorations: Range<Decoration>[] = [];
-  const isWritingIn = writingIn(view);
+  const isWritingIn = writingIn(state);
 
   syntaxTree(state).iterate({
     from: view.viewport.from,
     to: view.viewport.to,
     enter(node) {
-      if (elementsShownAsSource.has(node.name)) return false;
+      // A grid, or its Markdown with all characters as long as the reader writes in it.
+      if (node.name === 'Table') return false;
       const show = shownElements[node.name];
       if (show === undefined) return;
       const element = node.node;
@@ -213,20 +212,6 @@ function previewOf(view: EditorView): DecorationSet {
   function withinLine(from: number, to: number): boolean {
     return from < to && state.doc.lineAt(from).to >= to;
   }
-}
-
-/**
- * Whether the reader is writing in the lines from the one at `from` to the one at `to`: the
- * editor has the focus, and the cursor or the selection touches one of them.
- */
-function writingIn(view: EditorView): (from: number, to: number) => boolean {
-  if (!view.hasFocus) return () => false;
-  const { doc, selection } = view.state;
-  return (from, to) => {
-    const start = doc.lineAt(from).from;
-    const end = doc.lineAt(to).to;
-    return selection.ranges.some((range) => range.from <= end && range.to >= start);
-  };
 }
 
 /** `# Heading`: the line in the size of its level, without `#` and the spaces after it. */

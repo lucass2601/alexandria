@@ -11,5 +11,6 @@ Der Editor im Arbeitsbereich zeigt die Formatierung einer **Notiz** direkt beim 
 ## Konsequenzen
 
 - Notizen erscheinen in der Schrift der Oberfläche (Inter), nur Code bleibt in Festbreitenschrift.
-- Was die Live-Vorschau nicht darstellt (vorerst Tabellen), bleibt als Quelltext sichtbar und wird nie umgeschrieben.
+- Was die Live-Vorschau nicht darstellt, bleibt als Quelltext sichtbar und wird nie umgeschrieben.
+- Tabellen ersetzt die Live-Vorschau als Ganzes durch ein Raster. Einen Ersatz über mehrere Zeilen nimmt CodeMirror nur aus dem Zustand des Editors an, nicht aus einem View-Plugin. Deshalb haben Tabellen ein eigenes Zustandsfeld neben der zeilenweisen Vorschau, und der Zustand weiß auch, ob der Editor den Fokus hat: Beide folgen derselben Regel, wo der Nutzer gerade schreibt.
 - Bilder im Notizordner anzuzeigen braucht einen eigenen, auf die Bibliothek beschränkten Zugriff des Renderers auf Dateien; das Fenster lädt weiterhin nichts aus dem Netz.

@@ -730,7 +730,9 @@ button:disabled {
   font: 15px/1.6 var(--ui);
 }
 
+/* Never wider than the editor, not even for a wide table: that scrolls on its own. */
 .editor .cm-content {
+  min-width: 0;
   padding: 10px 0;
 }
 
@@ -882,6 +884,31 @@ button:disabled {
   width: 100%;
   border-top: 1px solid color-mix(in srgb, var(--mute) 45%, transparent);
   vertical-align: middle;
+}
+
+/* A table as a grid: as wide as its cells, but if wider than the editor, it scrolls on its own. */
+.editor .cm-preview-table {
+  display: inline-block;
+  max-width: 100%;
+  margin: 4px 0;
+  overflow-x: auto;
+  vertical-align: top;
+}
+
+.editor .cm-preview-table table {
+  border-collapse: collapse;
+  white-space: nowrap;
+}
+
+.editor .cm-preview-table :is(th, td) {
+  height: 1.6em;
+  padding: 0.25em 0.7em;
+  border: 1px solid var(--line);
+}
+
+.editor .cm-preview-table th {
+  background: var(--panel);
+  font-weight: 650;
 }
 
 .no-note {
