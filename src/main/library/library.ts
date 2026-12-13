@@ -1,4 +1,3 @@
-import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type {
   ArchiveEntryRestoring,
@@ -37,7 +36,7 @@ import {
 } from './book-data';
 import { fingerprintOf, newBookId } from './book-id';
 import { readEpub, type EpubMetadata } from './epub';
-import { packEpubFolder } from './epub-folder';
+import { readEpubFile } from './epub-file';
 import { watchFolder } from './folder-watch';
 import { createLibraryFolders, isLibraryFolder } from './library-folder';
 import {
@@ -902,17 +901,13 @@ interface BookFile {
   fingerprint: string;
 }
 
-/**
- * Reads a book file the reader chose; refuses one that Alexandria cannot show. An EPUB that is a
- * folder is read as the EPUB file it stands for.
- */
+/** Reads a book file the reader chose; refuses one that Alexandria cannot show. */
 async function readBookFile(
   filePath: string,
 ): Promise<
   { status: 'readable'; file: BookFile } | { status: 'unsupportedFormat' | 'copyProtected' }
 > {
-  const isFolder = (await stat(filePath)).isDirectory();
-  const content = isFolder ? await packEpubFolder(filePath) : await readFile(filePath);
+  const content = await readEpubFile(filePath);
   const reading = readEpub(content);
   if (reading.status !== 'readable') return { status: reading.status };
   return {

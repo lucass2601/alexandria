@@ -2,7 +2,7 @@
 // again, another file of a book already in the library, and EPUBs that are folders.
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { unzipSync } from 'fflate';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 import { buildEpub, type TestEpub } from '../../../test-support/epub';
 import {
@@ -13,6 +13,7 @@ import {
   machine,
   startOn,
   temporaryFolder,
+  zippedEpubFolder,
 } from './test-support';
 
 const zauberberg: TestEpub = {
@@ -353,5 +354,41 @@ describe('add book: an EPUB that is a folder', () => {
     });
 
     expect(await library.addBook(folder)).toEqual({ status: 'copyProtected' });
+  });
+});
+
+describe('add book: an EPUB whose folder was zipped as a whole', () => {
+  it('adds it with a local copy that is a proper EPUB file, and leaves the file as it is', async () => {
+    const { library } = await machineWithNewLibrary();
+    const file = await zippedEpubFolder(zauberberg, 'Der Zauberberg für alle.epub');
+    const before = await readFile(file);
+
+    expect(await library.addBook(file)).toMatchObject({
+      status: 'added',
+      book: { bookId: 'urn:isbn:9783596294312', title: 'Der Zauberberg' },
+    });
+
+    expect(await readFile(file)).toEqual(before);
+    const opening = await library.openBook('urn:isbn:9783596294312');
+    if (opening.status !== 'opened') throw new Error(`Opening failed: ${opening.status}`);
+    expect(unzipSync(await readFile(opening.bookPath))).toEqual(unzipSync(buildEpub(zauberberg)));
+  });
+
+  it('recognizes the folder it was made from, also without identifier', async () => {
+    const { library } = await machineWithNewLibrary();
+    await library.addBook(await epubFolder({ title: 'Ohne Kennung' }));
+
+    expect(await library.addBook(await zippedEpubFolder({ title: 'Ohne Kennung' }))).toMatchObject({
+      status: 'alreadyExists',
+    });
+  });
+
+  it('refuses a ZIP file with the folders of several books', async () => {
+    const { library } = await machineWithNewLibrary();
+    const file = join(await temporaryFolder(), 'buecher.epub');
+    const mimetype = strToU8('application/epub+zip');
+    await writeFile(file, zipSync({ 'a.epub/mimetype': mimetype, 'b.epub/mimetype': mimetype }));
+
+    expect(await library.addBook(file)).toEqual({ status: 'unsupportedFormat' });
   });
 });

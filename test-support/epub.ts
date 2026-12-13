@@ -106,6 +106,28 @@ export async function writeEpubFolder(
   return epubFolder;
 }
 
+/**
+ * Writes an EPUB whose folder was zipped as a whole on a Mac, with the entries macOS adds, and
+ * returns its path: everything lies in a folder instead of at the root of the ZIP file.
+ */
+export async function writeZippedEpubFolder(
+  folder: string,
+  fileName: string,
+  book: TestEpub,
+): Promise<string> {
+  const path = join(folder, fileName);
+  const files = Object.entries(unzipSync(buildEpub(book)));
+  const entries = {
+    [`${fileName}/`]: new Uint8Array(),
+    ...Object.fromEntries(files.map(([name, content]) => [`${fileName}/${name}`, content])),
+    [`${fileName}/.DS_Store`]: strToU8('Fensterposition'),
+    [`${fileName}/._mimetype`]: strToU8('Dateiattribute'),
+    [`__MACOSX/${fileName}/._mimetype`]: strToU8('Dateiattribute'),
+  };
+  await writeFile(path, zipSync(entries));
+  return path;
+}
+
 const containerXml = `<?xml version="1.0" encoding="UTF-8"?>
 <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
   <rootfiles>

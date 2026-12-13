@@ -5,7 +5,12 @@ import { mkdtemp, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, relative } from 'node:path';
 import { afterEach } from 'vitest';
-import { writeEpub, writeEpubFolder, type TestEpub } from '../../../test-support/epub';
+import {
+  writeEpub,
+  writeEpubFolder,
+  writeZippedEpubFolder,
+  type TestEpub,
+} from '../../../test-support/epub';
 import { createLibrary, type Clock, type Library } from './library';
 
 const temporaryFolders: string[] = [];
@@ -113,6 +118,11 @@ export async function epubFile(book: TestEpub, fileName = 'buch.epub'): Promise<
 /** Writes an EPUB that is a folder into a fresh folder, like a book from Apple Books. */
 export async function epubFolder(book: TestEpub, folderName = 'buch.epub'): Promise<string> {
   return writeEpubFolder(await temporaryFolder(), folderName, book);
+}
+
+/** Writes an EPUB whose folder was zipped as a whole into a fresh folder. */
+export async function zippedEpubFolder(book: TestEpub, fileName = 'buch.epub'): Promise<string> {
+  return writeZippedEpubFolder(await temporaryFolder(), fileName, book);
 }
 
 /** The fingerprint of a file, as the library stores it: SHA-256 of its content, in hex. */

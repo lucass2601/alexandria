@@ -91,8 +91,9 @@
 - Testing the real spellchecker: type the words (`pressSequentially`); `fill` gives no red lines. macOS accepts „Fehlre“ in German, use e.g. „qwrtzbold“.
 - FOUND, not fixed, older: text that was not typed since it is on the page is never checked: a note just opened (waited 5 s with the cursor in it), lines scrolled out of view and back, the Markdown of a table after its grid. No red lines, no suggestions there. Tried without success, only on a line redrawn for the cursor: blur/focus, switching the `spellcheck` attribute off and on (takes away all red lines for good). Ticket: #47 (needs-triage).
 
-## EPUBs that are folders (bug report without a ticket) — macOS done, Windows open
-- macOS: „Buch hinzufügen“ failed with EISDIR. Apple Books keeps its books unpacked, as a folder `<Title>.epub`; Finder and open dialog show it like a file. New library/epub-folder.ts packs such a folder in memory into an EPUB file; `readBookFile` in library.ts uses it, so adding, replacing and supplying a missing file all work.
+## EPUBs that are folders (bug report without a ticket) — done, Windows to be confirmed
+- macOS: „Buch hinzufügen“ failed with EISDIR. Apple Books keeps its books unpacked, as a folder `<Title>.epub`; Finder and open dialog show it like a file. New library/epub-file.ts packs such a folder in memory into an EPUB file; `readBookFile` in library.ts uses it, so adding, replacing and supplying a missing file all work.
 - Packing is deterministic (order, time, not compressed, without `.DS_Store`): the fingerprint of a book without identifier depends on it. Do not change it lightly.
 - Checked in the app with three real books from Apple Books: added, recognized again, opened.
-- OPEN, Windows: „Format nicht unterstützt“ for a file that is said to be an EPUB. Guess, not confirmed: the folder was zipped as a whole on its way from the Mac, so that all entries lie one level too deep (`Buch.epub/mimetype`). Not handled yet; waiting for the list of entries from the reader's file.
+- Windows: „Format nicht unterstützt“ for a book that came through the reader's cloud. Assumed cause: the folder was zipped as a whole on the way, so that all entries lie one level too deep (`Buch.epub/mimetype`). epub-file.ts now reads such a ZIP file as well, and it gives the same fingerprint as the folder. Checked with ZIP files made by macOS from the three real books. NOT confirmed with the reader's file on Windows, nor found in any documentation of iCloud.
+- QA by hand: add the book on Windows. If it is still refused: `tar -tf <file>` shows how its entries lie.
