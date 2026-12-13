@@ -12,6 +12,8 @@ export interface MachineSettings {
   collapsedNoteFolders?: Readonly<Record<string, readonly NotePath[]>>;
   /** The side panels the reader collapsed in a wide window, for all books. */
   collapsedSidePanels?: readonly SidePanel[];
+  /** Whether the editor of a note checks the spelling. */
+  spellcheck?: boolean;
 }
 
 const settingsFile = 'settings.json';
@@ -42,8 +44,8 @@ export async function updateMachineSettings(
 }
 
 /**
- * Unreadable settings count as not set: the reader then simply chooses the library again, or the
- * workspace gets its usual width.
+ * Unreadable settings count as not set: the reader then simply chooses the library again, the
+ * workspace gets its usual width, or the spellcheck is on.
  */
 function parseMachineSettings(content: string): MachineSettings {
   let parsed: unknown;
@@ -53,7 +55,8 @@ function parseMachineSettings(content: string): MachineSettings {
     return {};
   }
   if (!isObject(parsed)) return {};
-  const { libraryPath, workspaceWidth, collapsedNoteFolders, collapsedSidePanels } = parsed;
+  const { libraryPath, workspaceWidth, collapsedNoteFolders, collapsedSidePanels, spellcheck } =
+    parsed;
   const settings: MachineSettings = {};
   if (typeof libraryPath === 'string') settings.libraryPath = libraryPath;
   if (isWidth(workspaceWidth)) settings.workspaceWidth = workspaceWidth;
@@ -63,6 +66,7 @@ function parseMachineSettings(content: string): MachineSettings {
   if (Array.isArray(collapsedSidePanels)) {
     settings.collapsedSidePanels = parseSidePanels(collapsedSidePanels);
   }
+  if (typeof spellcheck === 'boolean') settings.spellcheck = spellcheck;
   return settings;
 }
 

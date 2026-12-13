@@ -16,6 +16,7 @@ import {
   isTicked,
   linkDestinationOf,
 } from './formatting';
+import { spellcheckExclusions } from './spellcheck-exclusions';
 import { tableGrids } from './table-grids';
 import { editorFocus, hasEditorFocus, writingIn } from './writing-in';
 
@@ -35,13 +36,14 @@ export const linkOpening = Facet.define<
  * The live preview: the note appears formatted while the reader writes it, the Markdown
  * characters only show where the reader writes (ADR 0014). A click with Ctrl (Cmd on macOS) on a
  * link opens it through {@link linkOpening}; a plain click only puts the cursor there. A click on a
- * checkbox ticks or clears it.
+ * checkbox ticks or clears it. Code and link addresses are left out of the spellcheck.
  */
 export function livePreview(): Extension {
   return [
     editorFocus(),
     formatting(),
     tableGrids(),
+    spellcheckExclusions(),
     EditorView.domEventHandlers({
       mousedown: (event, view) =>
         openLinkClicked(event, view) || toggleCheckboxClicked(event, view),

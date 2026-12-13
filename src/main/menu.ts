@@ -4,6 +4,14 @@ import { Menu, type MenuItemConstructorOptions } from 'electron';
 export interface MenuActions {
   /** The reader wants the open note saved at once. */
   save: () => void;
+  /** The reader turned the spellcheck on or off. */
+  setSpellcheck: (on: boolean) => void;
+}
+
+/** What the menu shows when the app starts. */
+export interface MenuState {
+  /** Whether the spellcheck is on. */
+  spellcheck: boolean;
 }
 
 /**
@@ -11,7 +19,7 @@ export interface MenuActions {
  * copy and paste work on macOS, where those shortcuts only work through the menu; likewise
  * „Speichern“ makes Cmd+S work there.
  */
-export function installApplicationMenu(actions: MenuActions): void {
+export function installApplicationMenu(actions: MenuActions, state: MenuState): void {
   const isMac = process.platform === 'darwin';
   const save: MenuItemConstructorOptions = {
     label: 'Speichern',
@@ -52,6 +60,16 @@ export function installApplicationMenu(actions: MenuActions): void {
         { role: 'copy', label: 'Kopieren' },
         { role: 'paste', label: 'Einfügen' },
         { role: 'selectAll', label: 'Alles auswählen' },
+        { type: 'separator' },
+        {
+          label: 'Rechtschreibprüfung',
+          type: 'checkbox',
+          checked: state.spellcheck,
+          // The menu ticks or clears the entry itself before the click arrives.
+          click: (entry) => {
+            actions.setSpellcheck(entry.checked);
+          },
+        },
       ],
     },
     {

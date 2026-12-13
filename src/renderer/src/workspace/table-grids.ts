@@ -143,6 +143,8 @@ class GridWidget extends WidgetType {
   toDOM(view: EditorView): HTMLElement {
     const shown = document.createElement('div');
     shown.className = scrollAreaClass;
+    // The reader cannot type in the grid; its Markdown is checked once they write in it.
+    shown.spellcheck = false;
     const grid = shown.appendChild(document.createElement('table'));
     const { header, rows } = this.table;
     grid.createTHead().append(this.row('th', header, view));

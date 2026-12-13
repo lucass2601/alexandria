@@ -232,7 +232,9 @@ function noteEditing(readOnly: boolean): Extension {
     EditorView.lineWrapping,
     EditorView.contentAttributes.of({
       'aria-label': 'Notiz',
-      spellcheck: 'false',
+      // The one field of the app whose spelling is checked (index.html), if the reader turned the
+      // spellcheck on; code and link addresses are left out (live-preview.ts).
+      spellcheck: 'true',
       ...(readOnly ? { 'aria-readonly': 'true' } : {}),
     }),
     EditorState.readOnly.of(readOnly),

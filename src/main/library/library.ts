@@ -296,6 +296,14 @@ export interface Library {
    * lives in the app data folder.
    */
   saveCollapsedSidePanels(panels: readonly SidePanel[]): Promise<void>;
+
+  /** Whether the editor of a note checks the spelling on this machine: on until turned off. */
+  readSpellcheck(): Promise<boolean>;
+  /**
+   * Remembers whether the editor of a note checks the spelling, on this machine only: it lives in
+   * the app data folder.
+   */
+  saveSpellcheck(on: boolean): Promise<void>;
 }
 
 export function createLibrary(dependencies: LibraryDependencies): Library {
@@ -877,6 +885,12 @@ export function createLibrary(dependencies: LibraryDependencies): Library {
       machineSettingsAccess(() =>
         updateMachineSettings(appDataPath, () => ({ collapsedSidePanels: [...panels] })),
       ),
+
+    readSpellcheck: async () =>
+      (await machineSettingsAccess(() => readMachineSettings(appDataPath))).spellcheck ?? true,
+
+    saveSpellcheck: (on) =>
+      machineSettingsAccess(() => updateMachineSettings(appDataPath, () => ({ spellcheck: on }))),
   };
 }
 

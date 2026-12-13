@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, session, shell } from 'electron';
 import {
   noteFolderChangedChannel,
   noteTreeMenuChosenChannel,
@@ -14,6 +14,7 @@ import { createLibrary, type Clock, type Library } from './library/library';
 import { installApplicationMenu } from './menu';
 import { registerNoteImageScheme, serveNoteImages } from './note-images';
 import { popUpNoteTreeMenu } from './note-tree-menu';
+import { startSpellcheck } from './spellcheck';
 
 // End-to-end tests start the app with a temporary app data folder.
 const appDataOverride = process.env.ALEXANDRIA_APP_DATA_DIR;
@@ -88,7 +89,7 @@ function createMainWindow(library: Library): BrowserWindow {
   return window;
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   const library = createLibrary({
     appDataPath: app.getPath('userData'),
     moveToTrash: (path) => shell.trashItem(path),
@@ -121,11 +122,23 @@ void app.whenReady().then(() => {
     }),
   );
   serveNoteImages(library);
-  installApplicationMenu({
-    save: () => {
-      mainWindow?.webContents.send(saveRequestedChannel);
+  // Settings the app cannot read count as not set: the spellcheck is on.
+  const spellcheck = await library.readSpellcheck().catch(() => true);
+  startSpellcheck(session.defaultSession, spellcheck);
+  installApplicationMenu(
+    {
+      save: () => {
+        mainWindow?.webContents.send(saveRequestedChannel);
+      },
+      setSpellcheck: (on) => {
+        session.defaultSession.setSpellCheckerEnabled(on);
+        library.saveSpellcheck(on).catch((error: unknown) => {
+          console.error('Remembering the spellcheck failed:', error);
+        });
+      },
     },
-  });
+    { spellcheck },
+  );
   mainWindow = createMainWindow(library);
 
   app.on('activate', () => {
