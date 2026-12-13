@@ -103,12 +103,29 @@ export async function withEmptyClipboard(app: ElectronApplication, step: () => P
 
 /**
  * Closes the window as the reader does with its close button, without waiting for it to go: the
- * app may still ask the reader first. `app.waitForEvent('close')` waits until the app is gone.
+ * app may still ask the reader first. {@link appGoneAfter} waits until the app is gone.
  */
 export async function closeWindow(app: ElectronApplication): Promise<void> {
   await app.evaluate(({ BrowserWindow }) => {
     BrowserWindow.getAllWindows()[0]?.close();
   });
+}
+
+/**
+ * Does the last step that lets the window close, and waits until the app is gone. On Windows and
+ * Linux the app quits with its window. On macOS it stays without one, as apps do there: the
+ * reader quits it.
+ */
+export async function appGoneAfter(
+  app: ElectronApplication,
+  window: Page,
+  lastStep: () => Promise<void>,
+): Promise<void> {
+  const staysWithoutWindow = process.platform === 'darwin';
+  const closed = staysWithoutWindow ? window.waitForEvent('close') : app.waitForEvent('close');
+  await lastStep();
+  await closed;
+  if (staysWithoutWindow) await app.close();
 }
 
 /** Replaces opening links in the system's browser: the main process only records them. */
@@ -185,6 +202,10 @@ export async function replaceTrashWith(
     };
   }, trashFolder);
 }
+
+/** The menu item that shows a file in the system's file manager, named as the system names it. */
+export const showInFileManager =
+  process.platform === 'darwin' ? 'Im Finder zeigen' : 'Im Datei-Explorer zeigen';
 
 /** Replaces showing files in the system's file manager: the main process only records them. */
 export async function recordItemsShownInFileManager(app: ElectronApplication): Promise<void> {

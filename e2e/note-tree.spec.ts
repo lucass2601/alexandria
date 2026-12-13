@@ -21,11 +21,13 @@ import {
   chooseInContextMenu,
   contextMenuItems,
   forgetContextMenu,
+  isFolder,
   itemsShownInFileManager,
   launchApp,
   recordItemsShownInFileManager,
   removeTemporaryFolders,
   replaceTrashWith,
+  showInFileManager,
   temporaryFolder,
 } from './support';
 
@@ -38,10 +40,10 @@ const entryMenu = [
   'Umbenennen',
   'Löschen',
   '—',
-  'Im Datei-Explorer zeigen',
+  showInFileManager,
 ];
 // Nothing to rename or delete there: the free area stands for the note folder itself.
-const freeAreaMenu = ['Neue Notiz', 'Neuer Ordner', '—', 'Im Datei-Explorer zeigen'];
+const freeAreaMenu = ['Neue Notiz', 'Neuer Ordner', '—', showInFileManager];
 
 /** Reads the book with the folders `Figuren` (holding the note `Gregor`) and `Orte` in its tree. */
 async function readBookWithFolders(appDataPath?: string) {
@@ -93,10 +95,6 @@ async function nameNewEntry(window: Page, kind: 'note' | 'folder', name: string)
   await field.press('Enter');
 }
 
-async function isFolderAt(path: string): Promise<boolean> {
-  return (await stat(path)).isDirectory();
-}
-
 async function rightClickAndExpectMenu(app: ElectronApplication, clicked: Locator | Page) {
   await forgetContextMenu(app);
   if ('keyboard' in clicked) await clickFreeArea(clicked, 'right');
@@ -138,7 +136,7 @@ test('the entry clicked last is selected, and new entries go into its folder or 
   await expect(editor(window)).toBeVisible();
   await window.getByRole('button', { name: 'Neuer Ordner' }).click();
   await nameNewEntry(window, 'folder', 'Altstadt');
-  await expect.poll(() => isFolderAt(notePath(libraryPath, 'Orte', 'Altstadt'))).toBe(true);
+  await expect.poll(() => isFolder(notePath(libraryPath, 'Orte', 'Altstadt'))).toBe(true);
   await expect.poll(() => highlightedEntries(window)).toEqual(['Altstadt']);
 
   // Nothing selected after a click on the free area: new entries go to the top.
@@ -162,7 +160,7 @@ test('a right-click on a folder, a note or the free area shows the menu of the n
   await rightClickAndExpectMenu(app, entry(window, 'Prag'));
   await chooseInContextMenu(app, 'Neuer Ordner');
   await nameNewEntry(window, 'folder', 'Altstadt');
-  await expect.poll(() => isFolderAt(notePath(libraryPath, 'Orte', 'Altstadt'))).toBe(true);
+  await expect.poll(() => isFolder(notePath(libraryPath, 'Orte', 'Altstadt'))).toBe(true);
 
   // A folder selected before does not count: the free area stands for the top.
   await entry(window, 'Orte').click();
@@ -173,22 +171,22 @@ test('a right-click on a folder, a note or the free area shows the menu of the n
   await rightClickAndExpectMenu(app, window);
   await chooseInContextMenu(app, 'Neuer Ordner');
   await nameNewEntry(window, 'folder', 'Themen');
-  await expect.poll(() => isFolderAt(notePath(libraryPath, 'Themen'))).toBe(true);
+  await expect.poll(() => isFolder(notePath(libraryPath, 'Themen'))).toBe(true);
   expect((await readdir(notePath(libraryPath, 'Orte'))).sort()).toEqual(['Altstadt', 'Prag.md']);
   await app.close();
 });
 
-test('„Im Datei-Explorer zeigen“ shows the folder, the note, or from the free area the note folder itself', async () => {
+test('„Im Datei-Explorer zeigen“ (macOS: „Im Finder zeigen“) shows the folder, the note, or from the free area the note folder itself', async () => {
   const { app, window, libraryPath } = await readBookWithFolders();
   await catchContextMenus(app);
   await recordItemsShownInFileManager(app);
 
   await rightClickAndExpectMenu(app, entry(window, 'Figuren'));
-  await chooseInContextMenu(app, 'Im Datei-Explorer zeigen');
+  await chooseInContextMenu(app, showInFileManager);
   await rightClickAndExpectMenu(app, entry(window, 'Gregor'));
-  await chooseInContextMenu(app, 'Im Datei-Explorer zeigen');
+  await chooseInContextMenu(app, showInFileManager);
   await rightClickAndExpectMenu(app, window);
-  await chooseInContextMenu(app, 'Im Datei-Explorer zeigen');
+  await chooseInContextMenu(app, showInFileManager);
 
   await expect
     .poll(() => itemsShownInFileManager(app))
@@ -557,6 +555,7 @@ test.describe('deleting', () => {
     await expectTextInEditor(window, 'Handlungsreisender und mehr');
 
     await entry(window, 'Gregor').press('Delete');
+    await expect(lossWarning(window)).toBeVisible();
     // The trash could not take a note out of a read-only folder either.
     await chmod(notePath(libraryPath, 'Figuren'), 0o755);
     await lossWarning(window).getByRole('button', { name: 'Trotzdem löschen' }).click();

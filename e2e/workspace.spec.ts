@@ -333,7 +333,7 @@ test.describe('changes outside Alexandria', () => {
       'Deine Änderungen an ‚Gedanken‘ konnten nicht gespeichert werden.',
     );
     await closeDespiteLossWarning(app, window);
-    await expect(noteFile(libraryPath, 'Gedanken.md')).rejects.toThrow();
+    expect(await noteFile(libraryPath, 'Gedanken.md')).toBeUndefined();
   });
 
   test('the unsaved input of a note deleted outside can be copied, but not edited', async () => {

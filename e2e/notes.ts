@@ -6,6 +6,7 @@ import { expect, type ElectronApplication, type Locator, type Page } from '@play
 import { writeEpub, type TestEpub } from '../test-support/epub';
 import {
   answerOpenDialogWith,
+  appGoneAfter,
   bookInLibrary,
   launchWithNewLibrary,
   temporaryFolder,
@@ -83,8 +84,20 @@ export function notePath(libraryPath: string, ...names: string[]): string {
   return join(libraryPath, 'notes', 'Die Verwandlung', ...names);
 }
 
-export function noteFile(libraryPath: string, ...names: string[]): Promise<string> {
-  return readFile(notePath(libraryPath, ...names), 'utf8');
+/**
+ * The content of a note's file; `undefined` while there is none. It does not throw then, because
+ * `expect.poll` gives up on an error instead of trying again.
+ */
+export async function noteFile(
+  libraryPath: string,
+  ...names: string[]
+): Promise<string | undefined> {
+  try {
+    return await readFile(notePath(libraryPath, ...names), 'utf8');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
 }
 
 /** Changes a note as another program or the sync client would. */
@@ -133,11 +146,9 @@ export async function closeDespiteLossWarning(
   app: ElectronApplication,
   window: Page,
 ): Promise<void> {
-  const closed = app.waitForEvent('close');
-  // A click through the mouse would wait for the window to take the mouse button's release, but
-  // the window is gone by then.
-  await lossWarning(window)
-    .getByRole('button', { name: 'Trotzdem schließen' })
-    .dispatchEvent('click');
-  await closed;
+  await appGoneAfter(app, window, () =>
+    // A click through the mouse would wait for the window to take the mouse button's release, but
+    // the window is gone by then.
+    lossWarning(window).getByRole('button', { name: 'Trotzdem schließen' }).dispatchEvent('click'),
+  );
 }
