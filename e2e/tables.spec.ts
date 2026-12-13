@@ -6,18 +6,31 @@ import {
   linesInEditor,
   noteFile,
   noteTree,
+  putIntoNoteFolder,
   readBook,
   saveStatus,
   textInEditor,
 } from './notes';
-import { removeTemporaryFolders, temporaryFolder } from './support';
+import { imageInNote, png, widthOfFile } from './images';
+import {
+  linksOpenedInBrowser,
+  recordLinksOpenedInBrowser,
+  removeTemporaryFolders,
+  temporaryFolder,
+} from './support';
 
 test.afterEach(removeTemporaryFolders);
 
-/** Reads a book with the note `Tabelle.md`, written by another program, open. */
-async function readNoteWithTable(content: string) {
+/**
+ * Reads a book with the note `Tabelle.md`, written by another program, open; the other files are
+ * put into the note folder first.
+ */
+async function readNoteWithTable(content: string, files: Record<string, Buffer | string> = {}) {
   const libraryPath = await temporaryFolder();
   const reading = await readBook(await temporaryFolder(), libraryPath);
+  for (const [path, file] of Object.entries(files)) {
+    await putIntoNoteFolder(libraryPath, path, file);
+  }
   await changeOutside(libraryPath, 'Tabelle.md', content);
   await noteTree(reading.window).getByRole('button', { name: 'Tabelle' }).click();
   await expect(editor(reading.window)).not.toHaveText('');
@@ -230,5 +243,122 @@ test('a table in a quote or a list item appears as a grid, too', async () => {
   expect(await textInEditor(window)).toContain('  | C | D |\n  |---|---|\n  | 3 | 4 |');
 
   expect(await noteFile(libraryPath, 'Tabelle.md')).toBe(nested);
+  await app.close();
+});
+
+test('text in the cells appears formatted like the rest of the note, without its Markdown characters', async () => {
+  const formatted = 'Mit **fett**, _schräg_, ~~gestrichen~~, `Code` und [Verweis](verweis.md).';
+  const note = [
+    formatted,
+    '',
+    '| **Figur** | Text |',
+    '|---|---|',
+    `| Gregor | ${formatted} |`,
+    '| Grete | **fett und _schräg_** und [**Kafka** lesen](kafka.md) |',
+    '| Vater | `a \\| b` und **c \\| d** und \\*kein Sternchen\\* |',
+  ].join('\n');
+  const { app, window, libraryPath } = await readNoteWithTable(note);
+  const grid = grids(window);
+  await expect(grid).toHaveCount(1);
+
+  expect(await cellsOf(grid)).toEqual([
+    ['Figur', 'Text'],
+    ['Gregor', 'Mit fett, schräg, gestrichen, Code und Verweis.'],
+    ['Grete', 'fett und schräg und Kafka lesen'],
+    // Escapes other than `\|` stay as they are, as in the rest of the note.
+    ['Vater', 'a | b und c | d und \\*kein Sternchen\\*'],
+  ]);
+
+  // Each looks the same in the cell as in the line of text.
+  const line = linesInEditor(window).first();
+  const cell = grid.getByRole('cell').nth(1);
+  for (const text of ['fett', 'schräg', 'gestrichen', 'Code', 'Verweis']) {
+    const inLine = await line.getByText(text, { exact: true }).evaluate(textStyleOf);
+    expect(await cell.getByText(text, { exact: true }).evaluate(textStyleOf)).toEqual(inLine);
+    expect(inLine).not.toEqual(await line.evaluate(textStyleOf));
+  }
+  // Code with a `|` in it is one piece, not cut in two where the backslash is hidden.
+  await expect(grid.getByText('a | b', { exact: true })).toHaveCSS('font-family', /monospace$/);
+
+  expect(await noteFile(libraryPath, 'Tabelle.md')).toBe(note);
+  await app.close();
+});
+
+/** What sets formatted text off from plain text. Runs in the page. */
+function textStyleOf(element: unknown): Record<string, string> {
+  const { ownerDocument } = element as {
+    ownerDocument: {
+      defaultView: { getComputedStyle: (element: unknown) => Record<string, string> };
+    };
+  };
+  const style = ownerDocument.defaultView.getComputedStyle(element);
+  return Object.fromEntries(
+    [
+      'fontWeight',
+      'fontStyle',
+      'fontFamily',
+      'fontSize',
+      'textDecorationLine',
+      'color',
+      'backgroundColor',
+    ].map((property) => [property, style[property] ?? '']),
+  );
+}
+
+test('Ctrl/Cmd+click opens a link in a cell, a plain click opens nothing', async () => {
+  const note = [
+    'Vorher',
+    '',
+    '| Was | Wo |',
+    '|---|---|',
+    '| Web | [Seite](https://example.org/a\\|b) und <https://example.org/kurz> |',
+    '| Notiz | erst [das **zweite** Kapitel](Teil%202/kapitel-2.md) |',
+  ].join('\n');
+  const { app, window, libraryPath } = await readNoteWithTable(note, {
+    'Teil 2/kapitel-2.md': 'Zweites Kapitel',
+  });
+  await recordLinksOpenedInBrowser(app);
+  const openNoteName = window.locator('.workspace-head .note-name');
+  const grid = grids(window);
+
+  // A plain click shows the Markdown of the table, as a click beside the link does.
+  for (const text of ['Seite', 'zweite']) {
+    await grid.getByText(text, { exact: true }).click();
+    await expectTextInEditor(window, note);
+    await linesInEditor(window).first().click();
+    await expect(grid).toHaveCount(1);
+  }
+
+  // The table moves down by a line: its links still lead where they did.
+  await editor(window).press('Enter');
+  await grid.getByText('Seite', { exact: true }).click({ modifiers: ['ControlOrMeta'] });
+  await grid
+    .getByText('https://example.org/kurz', { exact: true })
+    .click({ modifiers: ['ControlOrMeta'] });
+  await expect
+    .poll(() => linksOpenedInBrowser(app))
+    .toEqual(['https://example.org/a|b', 'https://example.org/kurz']);
+  await expect(grid).toHaveCount(1);
+  await expect(openNoteName).toHaveText('Tabelle.md');
+
+  await grid.getByText('zweite', { exact: true }).click({ modifiers: ['ControlOrMeta'] });
+  await expect(openNoteName).toHaveText('Teil 2/kapitel-2.md');
+  await expect(linesInEditor(window)).toHaveText(['Zweites Kapitel']);
+
+  // Only the line break typed above changed the file.
+  expect(await noteFile(libraryPath, 'Tabelle.md')).toBe(note.replace('Vorher\n', 'Vorher\n\n'));
+  await app.close();
+});
+
+test('an image in a cell appears like in the rest of the note, and anew after its file changed', async () => {
+  const note = ['| Ort | Karte |', '|---|---|', '| Prag | ![Karte](karte.png) |'].join('\n');
+  const { app, window, libraryPath } = await readNoteWithTable(note, { 'karte.png': png(40, 30) });
+
+  await expect(grids(window).getByRole('img', { name: 'Karte' })).toBeVisible();
+  await expect.poll(() => widthOfFile(imageInNote(window, 'Karte'))).toBe(40);
+  await putIntoNoteFolder(libraryPath, 'karte.png', png(60, 30));
+  await expect.poll(() => widthOfFile(imageInNote(window, 'Karte'))).toBe(60);
+
+  expect(await noteFile(libraryPath, 'Tabelle.md')).toBe(note);
   await app.close();
 });

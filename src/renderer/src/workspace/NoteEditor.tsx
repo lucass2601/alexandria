@@ -12,7 +12,8 @@ import { EditorView, keymap } from '@codemirror/view';
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, type Ref } from 'react';
 import type { NoteImageData } from '../../../shared/api';
 import { imageExtensionOfType } from '../../../shared/note-images';
-import { imageDisplay, linkOpening, livePreview, type ImageDisplay } from './live-preview';
+import { imageDisplay, type ImageDisplay } from './formatting';
+import { linkOpening, livePreview } from './live-preview';
 
 /** What the workspace can do with the editor besides giving it content. */
 export interface NoteEditorHandle {

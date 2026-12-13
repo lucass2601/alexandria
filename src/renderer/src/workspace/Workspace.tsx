@@ -34,7 +34,7 @@ import {
   typedNameNotice,
   type EntryKind,
 } from './entry-name-notices';
-import type { ImageDisplay } from './live-preview';
+import type { ImageDisplay } from './formatting';
 import { LossWarningDialog } from './LossWarningDialog';
 import { NoteEditor, type NoteEditorHandle } from './NoteEditor';
 import { imageMarkdownFor, linkTargetOf } from './note-links';

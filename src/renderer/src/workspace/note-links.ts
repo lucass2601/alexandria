@@ -12,10 +12,14 @@ export type LinkTarget =
 /**
  * Where a destination in a note leads, as Markdown writes it: `bilder/karte.png`,
  * `<Teil 1/karte.png>` or `../Teil%201/kapitel-2.md#anfang`. A relative path is resolved from the
- * folder of the note; percent-encoding is decoded, and an anchor or query is ignored.
+ * folder of the note; percent-encoding is decoded, and an anchor or query is ignored. `\|` is a
+ * `|`: a table cannot hold it otherwise.
  */
 export function linkTargetOf(note: NotePath, destination: string): LinkTarget {
-  const written = destination.trim().replace(/^<(.*)>$/s, '$1');
+  const written = destination
+    .trim()
+    .replace(/^<(.*)>$/s, '$1')
+    .replaceAll('\\|', '|');
   // Two letters at least: `C:` starts a Windows path, not a scheme.
   if (/^[a-z][a-z0-9+.-]+:/i.test(written)) return { kind: 'url', url: written };
   const path = decoded(written.replace(/[#?].*$/s, ''));

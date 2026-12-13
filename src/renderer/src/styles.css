@@ -740,7 +740,7 @@ button:disabled {
   padding: 0 4px;
 }
 
-/* The live preview (workspace/live-preview.ts): the note formatted, its Markdown text unchanged. */
+/* The live preview (workspace/formatting.ts): the note formatted, its Markdown text unchanged. */
 .editor .cm-preview-heading {
   font-weight: 650;
   line-height: 1.35;

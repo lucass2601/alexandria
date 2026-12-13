@@ -2,6 +2,8 @@ import { syntaxTree } from '@codemirror/language';
 import { StateField, type EditorState, type Extension, type Range } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType, type DecorationSet } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
+import { cellText, elementsOf, looksSame, noText, type FormattedText } from './formatted-text';
+import { imageDisplay } from './formatting';
 import { hasEditorFocus, writingIn } from './writing-in';
 
 type Alignment = 'left' | 'center' | 'right';
@@ -10,8 +12,8 @@ type Alignment = 'left' | 'center' | 'right';
 interface Table {
   /** One for each column. */
   alignments: readonly Alignment[];
-  header: readonly string[];
-  rows: readonly (readonly string[])[];
+  header: readonly FormattedText[];
+  rows: readonly (readonly FormattedText[])[];
 }
 
 /**
@@ -29,7 +31,8 @@ export function tableGrids(): Extension {
       return transaction.docChanged ||
         transaction.selection !== undefined ||
         hasEditorFocus(startState) !== hasEditorFocus(state) ||
-        syntaxTree(startState) !== syntaxTree(state)
+        syntaxTree(startState) !== syntaxTree(state) ||
+        startState.facet(imageDisplay) !== state.facet(imageDisplay)
         ? gridsOf(state)
         : grids;
     },
@@ -84,7 +87,7 @@ function tableOf(element: SyntaxNode, state: EditorState): Table {
     header: headerCells,
     rows: element.getChildren('TableRow').map((row) => {
       const cells = cellsOf(row, state);
-      return headerCells.map((_, column) => cells[column] ?? '');
+      return headerCells.map((_, column) => cells[column] ?? noText);
     }),
   };
 }
@@ -101,59 +104,61 @@ function alignmentsOf(delimiterRow: string): Alignment[] {
  * The text of the cells of a row. The syntax tree has no element for an empty cell: it is only
  * the gap between two `|`.
  */
-function cellsOf(row: SyntaxNode, state: EditorState): string[] {
-  const cells: string[] = [];
+function cellsOf(row: SyntaxNode, state: EditorState): FormattedText[] {
+  const cells: FormattedText[] = [];
   // Whether the cell after the last `|` is missing yet. A `|` at the start of the row ends no cell.
   let cellMissing = false;
   for (let child = row.firstChild; child !== null; child = child.nextSibling) {
     if (child.name === 'TableCell') {
-      cells.push(cellText(state.sliceDoc(child.from, child.to)));
+      cells.push(cellText(child, state));
       cellMissing = false;
     } else if (child.name === 'TableDelimiter') {
-      if (cellMissing) cells.push('');
+      if (cellMissing) cells.push(noText);
       cellMissing = true;
     }
   }
   return cells;
 }
 
-/** The text of a cell as the reader sees it: `\|` is a `|` that does not end the cell. */
-function cellText(markdown: string): string {
-  // Characters after a backslash in pairs, so that the second one of `\\` escapes nothing.
-  return markdown
-    .replace(/\\(.)/g, (escape, character) => (character === '|' ? '|' : escape))
-    .trim();
-}
-
 /** A table as a grid with a header, scrolling sideways on its own if it is wider than the editor. */
 class GridWidget extends WidgetType {
   constructor(
     readonly table: Table,
-    /** The Markdown of the table: the same Markdown is the same grid. */
     readonly markdown: string,
   ) {
     super();
   }
 
   override eq(other: GridWidget): boolean {
-    return other.markdown === this.markdown;
+    // The same Markdown is the same table, but its cells may look different, e.g. show a new image.
+    if (other.markdown !== this.markdown) return false;
+    const otherCells = other.cells();
+    return this.cells().every((cell, index) => looksSame(cell, otherCells[index] ?? noText));
   }
 
-  toDOM(): HTMLElement {
+  private cells(): FormattedText[] {
+    return [this.table.header, ...this.table.rows].flat();
+  }
+
+  toDOM(view: EditorView): HTMLElement {
     const shown = document.createElement('div');
     shown.className = scrollAreaClass;
     const grid = shown.appendChild(document.createElement('table'));
     const { header, rows } = this.table;
-    grid.createTHead().append(this.row('th', header));
-    grid.createTBody().append(...rows.map((row) => this.row('td', row)));
+    grid.createTHead().append(this.row('th', header, view));
+    grid.createTBody().append(...rows.map((row) => this.row('td', row, view)));
     return shown;
   }
 
-  private row(cellName: 'th' | 'td', cells: readonly string[]): HTMLElement {
+  private row(
+    cellName: 'th' | 'td',
+    cells: readonly FormattedText[],
+    view: EditorView,
+  ): HTMLElement {
     const row = document.createElement('tr');
     for (const [column, text] of cells.entries()) {
       const cell = row.appendChild(document.createElement(cellName));
-      cell.textContent = text;
+      cell.append(elementsOf(text, view));
       cell.style.textAlign = this.table.alignments[column] ?? 'left';
     }
     return row;
