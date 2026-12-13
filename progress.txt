@@ -64,6 +64,15 @@
 - e2e/note-tree.spec.ts „the entry clicked last …“ failed once in 2 full runs (`expect.poll` on a file that does not exist yet): fixed with #46.
 - QA by hand: suggestions and „Zum Wörterbuch hinzufügen“ on Windows and macOS (red line goes away, word known after restart); on Windows that the right-click selects the word and the suggestion replaces exactly it.
 
+## #42 Klick in eine Tabellenzelle setzt den Cursor — done
+- Waited uncommitted for #46 like #39; committed after it with the whole check green.
+- table-grids.ts: `Cell` = text + `end` (offset from the start of the grid's replacement, as DOM is reused when the table moves), kept on th/td as `data-text-end`. `writeInCellClicked` = third in the mousedown chain of live-preview.ts, after links and checkboxes. Shift+click extends the selection.
+- Positions: end of the cell's text (after `**`); empty cell: after the `|` and one space, if there is one; cell missing in the row: end of the line.
+- focus() BEFORE dispatch + scrollIntoView: the source lines are lower than grid rows, so in a long table the line would be out of view (counter-checked, test fails without).
+- mousedown is prevented, so dragging from a cell selects nothing any more (a small jitter would else move the cursor out of the cell). Double click in a cell: not looked at.
+- A 13th test failed now and then on macOS (note-tree.spec.ts „when saving the open note failed, deleting it warns first …“): race in the test, fixed with #46.
+- QA by hand: click into cells of a table scrolled sideways; trackpad click with a little movement; double click.
+
 ## #46 Oberflächen-Tests unter macOS — done
 - Only e2e/ changed, the app was right in all cases. `npm run check` is green on macOS now (297 unit; e2e 1 skipped: languages test of #45, on purpose).
 - Menu (7 tests): support.ts `showInFileManager` = the item's label on this system.
@@ -71,5 +80,5 @@
 - Race, also possible elsewhere: note-tree.spec.ts „when saving the open note failed, deleting it warns first …“ lifted the write protection without waiting for the warning; if chmod was first, saving worked and no warning came. Proven with 300 ms delay in `saveBeforeLeaving` (fails before, passes after the fix). A retry that works does not take the warning away: it stays until answered.
 - Race, all systems: `expect.poll` gives up when its callback throws. `noteFile` now resolves `undefined` while the file is missing; `isFolderAt` replaced by `isFolder` from support.ts.
 - Files: e2e/{support,notes,note-tree.spec,workspace.spec}.ts.
-- #39, which waited for this, is committed now; #42 follows.
+- #39 and #42, which waited for this, are committed now.
 - Not checked: Windows and Linux (no such machine here). There only the names and the waiting as before apply.

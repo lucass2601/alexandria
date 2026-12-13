@@ -8,12 +8,23 @@ import { hasEditorFocus, writingIn } from './writing-in';
 
 type Alignment = 'left' | 'center' | 'right';
 
+/** A cell as the grid shows it, and where its text ends in the note. */
+interface Cell {
+  readonly text: FormattedText;
+  /**
+   * Where the reader goes on writing in the cell: the end of its text in the Markdown, or the end
+   * of the row if the row does not have this cell. Counts from the start of what the grid replaces,
+   * so that it stays right when the table moves within the note.
+   */
+  readonly end: number;
+}
+
 /** A table as the grid shows it: every row has one cell for each column. */
 interface Table {
   /** One for each column. */
   alignments: readonly Alignment[];
-  header: readonly FormattedText[];
-  rows: readonly (readonly FormattedText[])[];
+  header: readonly Cell[];
+  rows: readonly (readonly Cell[])[];
 }
 
 /**
@@ -57,7 +68,7 @@ function gridsOf(state: EditorState): DecorationSet {
       if (node.name === 'Table' && !isWritingIn(node.from, node.to)) {
         const from = withIndentation(state, node.from);
         const { to } = state.doc.lineAt(node.to);
-        const widget = new GridWidget(tableOf(node.node, state), state.sliceDoc(from, to));
+        const widget = new GridWidget(tableOf(node.node, state, from), state.sliceDoc(from, to));
         grids.push(Decoration.replace({ widget }).range(from, to));
       }
       return tableContainers.has(node.name);
@@ -74,20 +85,22 @@ function withIndentation(state: EditorState, position: number): number {
 
 /**
  * Reads a table from its element. The header says how many columns there are: shorter rows are
- * filled up with empty cells, and further cells of longer rows are left out, as on GitHub.
+ * filled up with empty cells, and further cells of longer rows are left out, as on GitHub. The grid
+ * replaces the note from `start` on.
  */
-function tableOf(element: SyntaxNode, state: EditorState): Table {
+function tableOf(element: SyntaxNode, state: EditorState, start: number): Table {
   const header = element.getChild('TableHeader');
   const delimiterRow = element.getChild('TableDelimiter');
-  const headerCells = header === null ? [] : cellsOf(header, state);
+  const headerCells = header === null ? [] : cellsOf(header, state, start);
   const alignments =
     delimiterRow === null ? [] : alignmentsOf(state.sliceDoc(delimiterRow.from, delimiterRow.to));
   return {
     alignments: headerCells.map((_, column) => alignments[column] ?? 'left'),
     header: headerCells,
     rows: element.getChildren('TableRow').map((row) => {
-      const cells = cellsOf(row, state);
-      return headerCells.map((_, column) => cells[column] ?? noText);
+      const cells = cellsOf(row, state, start);
+      const missing: Cell = { text: noText, end: state.doc.lineAt(row.to).to - start };
+      return headerCells.map((_, column) => cells[column] ?? missing);
     }),
   };
 }
@@ -101,20 +114,24 @@ function alignmentsOf(delimiterRow: string): Alignment[] {
 }
 
 /**
- * The text of the cells of a row. The syntax tree has no element for an empty cell: it is only
- * the gap between two `|`.
+ * The cells a row has in the Markdown. The syntax tree has no element for an empty cell: it is only
+ * the gap between two `|`. The grid replaces the note from `start` on.
  */
-function cellsOf(row: SyntaxNode, state: EditorState): FormattedText[] {
-  const cells: FormattedText[] = [];
-  // Whether the cell after the last `|` is missing yet. A `|` at the start of the row ends no cell.
-  let cellMissing = false;
+function cellsOf(row: SyntaxNode, state: EditorState, start: number): Cell[] {
+  const cells: Cell[] = [];
+  // The end of the last `|` if no cell came after it yet. A `|` at the start of the row ends none.
+  let gapStart: number | undefined;
   for (let child = row.firstChild; child !== null; child = child.nextSibling) {
     if (child.name === 'TableCell') {
-      cells.push(cellText(child, state));
-      cellMissing = false;
+      cells.push({ text: cellText(child, state), end: child.to - start });
+      gapStart = undefined;
     } else if (child.name === 'TableDelimiter') {
-      if (cellMissing) cells.push(noText);
-      cellMissing = true;
+      if (gapStart !== undefined) {
+        // The space after the `|` sets off the text the reader writes there.
+        const spaceAfter = state.sliceDoc(gapStart, gapStart + 1) === ' ' ? 1 : 0;
+        cells.push({ text: noText, end: gapStart + spaceAfter - start });
+      }
+      gapStart = child.to;
     }
   }
   return cells;
@@ -132,12 +149,12 @@ class GridWidget extends WidgetType {
   override eq(other: GridWidget): boolean {
     // The same Markdown is the same table, but its cells may look different, e.g. show a new image.
     if (other.markdown !== this.markdown) return false;
-    const otherCells = other.cells();
-    return this.cells().every((cell, index) => looksSame(cell, otherCells[index] ?? noText));
+    const otherTexts = other.texts();
+    return this.texts().every((text, index) => looksSame(text, otherTexts[index] ?? noText));
   }
 
-  private cells(): FormattedText[] {
-    return [this.table.header, ...this.table.rows].flat();
+  private texts(): FormattedText[] {
+    return [this.table.header, ...this.table.rows].flat().map(({ text }) => text);
   }
 
   toDOM(view: EditorView): HTMLElement {
@@ -152,28 +169,46 @@ class GridWidget extends WidgetType {
     return shown;
   }
 
-  private row(
-    cellName: 'th' | 'td',
-    cells: readonly FormattedText[],
-    view: EditorView,
-  ): HTMLElement {
+  private row(cellName: 'th' | 'td', cells: readonly Cell[], view: EditorView): HTMLElement {
     const row = document.createElement('tr');
-    for (const [column, text] of cells.entries()) {
+    for (const [column, { text, end }] of cells.entries()) {
       const cell = row.appendChild(document.createElement(cellName));
       cell.append(elementsOf(text, view));
       cell.style.textAlign = this.table.alignments[column] ?? 'left';
+      cell.dataset[cellEndKey] = String(end);
     }
     return row;
   }
 
   /**
-   * A click on the grid puts the cursor there, so that its Markdown shows. The editor gets nothing
-   * else: no click on the scroll bar, and no keys while the scroll area has the focus.
+   * The editor gets the clicks on the cells ({@link writeInCellClicked}). It gets nothing else: no
+   * click on the scroll bar, and no keys while the scroll area has the focus.
    */
   override ignoreEvent(event: Event): boolean {
     return !(event instanceof MouseEvent) || isScrollArea(event.target);
   }
 }
+
+/**
+ * Puts the cursor at the end of the text of the cell the reader clicked, so that the Markdown of
+ * the table shows and they go on writing there; with Shift, the selection reaches to it.
+ */
+export function writeInCellClicked(event: MouseEvent, view: EditorView): boolean {
+  if (event.button !== 0 || !(event.target instanceof Element)) return false;
+  const cell = event.target.closest<HTMLElement>(`.${scrollAreaClass} :is(th, td)`);
+  const end = cell?.dataset[cellEndKey];
+  if (cell === null || end === undefined) return false;
+  event.preventDefault();
+  const head = view.posAtDOM(cell) + Number(end);
+  const anchor = event.shiftKey ? view.state.selection.main.anchor : head;
+  // The focus first: only with it the Markdown shows, whose lines are elsewhere than the cells.
+  view.focus();
+  view.dispatch({ selection: { anchor, head }, scrollIntoView: true, userEvent: 'select.pointer' });
+  return true;
+}
+
+/** Where the element of a cell keeps {@link Cell.end}, as a data attribute. */
+const cellEndKey = 'textEnd';
 
 const scrollAreaClass = 'cm-preview-table';
 

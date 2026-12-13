@@ -99,7 +99,7 @@ _Code_: `drawer`
 _Avoid_: Overlay, Popover
 
 **Live-Vorschau**:
-Wie der Editor eine **Notiz** zeigt: formatiert, die Markdown-Zeichen nur in den Zeilen, in denen der Nutzer gerade schreibt (Cursor oder Auswahl, solange der Editor den Fokus hat); bei Zitaten, Codeblöcken und Tabellen im ganzen Block. Sie ändert nur die Darstellung, nie den Text der Datei (ADR 0014). Den Text ändert nur der Nutzer, auch mit einem Klick auf eine Checkbox (`- [ ]` wird `- [x]`): eine Eingabe wie jede andere, rückgängig zu machen. Tabellen erscheinen als Raster mit Kopfzeile und der Spaltenausrichtung aus dem Markdown; ist eine breiter als der Editor, scrollt sie waagerecht.
+Wie der Editor eine **Notiz** zeigt: formatiert, die Markdown-Zeichen nur in den Zeilen, in denen der Nutzer gerade schreibt (Cursor oder Auswahl, solange der Editor den Fokus hat); bei Zitaten, Codeblöcken und Tabellen im ganzen Block. Sie ändert nur die Darstellung, nie den Text der Datei (ADR 0014). Den Text ändert nur der Nutzer, auch mit einem Klick auf eine Checkbox (`- [ ]` wird `- [x]`): eine Eingabe wie jede andere, rückgängig zu machen. Tabellen erscheinen als Raster mit Kopfzeile und der Spaltenausrichtung aus dem Markdown; ist eine breiter als der Editor, scrollt sie waagerecht. Ein Klick in eine Zelle setzt den Cursor ans Ende ihres Texts im Quelltext.
 _Code_: `livePreview`
 _Avoid_: WYSIWYG, Vorschaumodus, Rendern
 

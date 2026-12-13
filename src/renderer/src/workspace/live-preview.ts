@@ -17,7 +17,7 @@ import {
   linkDestinationOf,
 } from './formatting';
 import { spellcheckExclusions } from './spellcheck-exclusions';
-import { tableGrids } from './table-grids';
+import { tableGrids, writeInCellClicked } from './table-grids';
 import { editorFocus, hasEditorFocus, writingIn } from './writing-in';
 
 /**
@@ -36,7 +36,8 @@ export const linkOpening = Facet.define<
  * The live preview: the note appears formatted while the reader writes it, the Markdown
  * characters only show where the reader writes (ADR 0014). A click with Ctrl (Cmd on macOS) on a
  * link opens it through {@link linkOpening}; a plain click only puts the cursor there. A click on a
- * checkbox ticks or clears it. Code and link addresses are left out of the spellcheck.
+ * checkbox ticks or clears it, one in a cell of a grid puts the cursor at the end of its text. Code
+ * and link addresses are left out of the spellcheck.
  */
 export function livePreview(): Extension {
   return [
@@ -46,7 +47,9 @@ export function livePreview(): Extension {
     spellcheckExclusions(),
     EditorView.domEventHandlers({
       mousedown: (event, view) =>
-        openLinkClicked(event, view) || toggleCheckboxClicked(event, view),
+        openLinkClicked(event, view) ||
+        toggleCheckboxClicked(event, view) ||
+        writeInCellClicked(event, view),
       // The text alone says whether a checkbox is ticked: the box never ticks itself.
       click: (event, view) => {
         if (checkboxAt(event, view) === null) return false;

@@ -350,6 +350,121 @@ test('Ctrl/Cmd+click opens a link in a cell, a plain click opens nothing', async
   await app.close();
 });
 
+test('a click in a cell puts the cursor at the end of its text in the Markdown', async () => {
+  const note = [
+    'Vorher',
+    '',
+    '| Figur | **Alter** | Rolle   | Ort |',
+    '|:------|----------:|:-------:|-----|',
+    '| Gregor | 25 | Sohn \\| Bruder   | **Zimmer** |',
+    '| Grete | |    ||',
+    '|Vater|50|',
+    '',
+    'Nachher',
+  ].join('\n');
+  const { app, window, libraryPath } = await readNoteWithTable(note);
+  const grid = grids(window);
+  const row = (index: number) => grid.getByRole('row').nth(index);
+
+  // Where the reader clicks, and the line of the note with the cursor (▮) after it.
+  const clicks: [cell: Locator, line: string][] = [
+    [row(0).getByRole('columnheader').nth(0), '| Figur▮ | **Alter** | Rolle   | Ort |'],
+    [row(0).getByRole('columnheader').nth(1), '| Figur | **Alter**▮ | Rolle   | Ort |'],
+    [row(1).getByRole('cell').nth(0), '| Gregor▮ | 25 | Sohn \\| Bruder   | **Zimmer** |'],
+    [row(1).getByRole('cell').nth(2), '| Gregor | 25 | Sohn \\| Bruder▮   | **Zimmer** |'],
+    [row(1).getByRole('cell').nth(3), '| Gregor | 25 | Sohn \\| Bruder   | **Zimmer**▮ |'],
+    // Empty cells: after the space that sets the text off from the `|`, if there is one.
+    [row(2).getByRole('cell').nth(1), '| Grete | ▮|    ||'],
+    [row(2).getByRole('cell').nth(2), '| Grete | | ▮   ||'],
+    [row(2).getByRole('cell').nth(3), '| Grete | |    |▮|'],
+    // Cells the row does not have in the Markdown: at the end of its line.
+    [row(3).getByRole('cell').nth(2), '|Vater|50|▮'],
+    [row(3).getByRole('cell').nth(3), '|Vater|50|▮'],
+  ];
+  for (const [cell, line] of clicks) {
+    await cell.click();
+    // The click itself changes nothing, it only shows the Markdown of the table.
+    await expectTextInEditor(window, note);
+    await expect(editor(window)).toBeFocused();
+
+    // What the reader types next tells where the cursor is.
+    await window.keyboard.type('▮');
+    await expectTextInEditor(window, note.replace(line.replace('▮', ''), line));
+    await editor(window).press('Backspace');
+    await linesInEditor(window).getByText('Nachher').click();
+    await expect(grid).toHaveCount(1);
+  }
+
+  // The table moves down by a line: the cells still lead to their text.
+  await linesInEditor(window).first().click();
+  await editor(window).press('Enter');
+  await row(1).getByRole('cell').nth(1).click();
+  await window.keyboard.type(' Jahre');
+  const changed = note.replace('Vorher', 'Vorher\n').replace('25', '25 Jahre');
+  await expectTextInEditor(window, changed);
+  await expect.poll(() => noteFile(libraryPath, 'Tabelle.md')).toBe(changed);
+
+  // With Shift, the selection reaches to the end of the text, as with a click on a line.
+  await linesInEditor(window).getByText('Nachher').click();
+  await editor(window).press('End');
+  await row(3)
+    .getByRole('cell')
+    .nth(0)
+    .click({ modifiers: ['Shift'] });
+  await window.keyboard.type('▮');
+  await expectTextInEditor(window, changed.replace(/(?<=\|Vater)[^]*/, '▮'));
+  await app.close();
+});
+
+test('a click in a cell of a table in a quote or a list item puts the cursor there, too', async () => {
+  const note = [
+    '> | A | B |',
+    '> |---|---|',
+    '> | eins | zwei |',
+    '',
+    '- Eintrag',
+    '',
+    '  | C | D |',
+    '  |---|---|',
+    '  | drei | vier |',
+    '',
+    'Ende',
+  ].join('\n');
+  const { app, window } = await readNoteWithTable(note);
+  await expect(grids(window)).toHaveCount(2);
+
+  await grids(window).getByText('eins').click();
+  await window.keyboard.type('▮');
+  await expect.poll(() => textInEditor(window)).toContain('> | eins▮ | zwei |');
+  await editor(window).press('Backspace');
+
+  await grids(window).getByText('vier').click();
+  await window.keyboard.type('▮');
+  await expect.poll(() => textInEditor(window)).toContain('  | drei | vier▮ |');
+  await app.close();
+});
+
+test('after a click in a cell of a long table, the line with the cursor is in view', async () => {
+  const rows = Array.from({ length: 300 }, (_, row) => `| Wort ${String(row + 1)} | Bedeutung |`);
+  const note = ['Vorher', '', '| Wort | Bedeutung |', '|---|---|', ...rows, '', 'Nachher'];
+  const { app, window } = await readNoteWithTable(note.join('\n'));
+  await expect(grids(window)).toHaveCount(1);
+
+  // Rows of the grid are higher than lines: the Markdown of the row is further up than the click.
+  // First without the focus in the editor, then with it.
+  for (const text of ['Wort 150', 'Wort 140']) {
+    const cell = grids(window).getByText(text, { exact: true });
+    await cell.scrollIntoViewIfNeeded();
+    await cell.click();
+    await expect(grids(window)).toHaveCount(0);
+    await expect(linesInEditor(window).getByText(`| ${text} |`)).toBeInViewport();
+
+    await editor(window).press('ControlOrMeta+Home');
+    await expect(grids(window)).toHaveCount(1);
+  }
+  await app.close();
+});
+
 test('an image in a cell appears like in the rest of the note, and anew after its file changed', async () => {
   const note = ['| Ort | Karte |', '|---|---|', '| Prag | ![Karte](karte.png) |'].join('\n');
   const { app, window, libraryPath } = await readNoteWithTable(note, { 'karte.png': png(40, 30) });
