@@ -112,6 +112,51 @@ test('a large image is scaled down to the width of the editor', async () => {
   await app.close();
 });
 
+/** From now on the images of the window load only once {@link releaseImages} is called. */
+function holdBackImages(window: Page): Promise<void> {
+  return window.evaluate<undefined>(`(() => {
+    const source = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'src');
+    const heldBack = [];
+    Object.defineProperty(HTMLImageElement.prototype, 'src', {
+      ...source,
+      set(url) { heldBack.push(() => source.set.call(this, url)); },
+    });
+    window.releaseImages = () => {
+      Object.defineProperty(HTMLImageElement.prototype, 'src', source);
+      for (const load of heldBack) load();
+    };
+  })()`);
+}
+
+function releaseImages(window: Page): Promise<void> {
+  return window.evaluate<undefined>('window.releaseImages()');
+}
+
+test('a click below an image that loaded late lands in the line clicked', async () => {
+  const content = [
+    '![Karte](karte.png)',
+    ...Array.from({ length: 12 }, (_, i) => `Zeile ${String(i + 1)}`),
+  ];
+  const libraryPath = await temporaryFolder();
+  const { app, window } = await readBook(await temporaryFolder(), libraryPath);
+  await putIntoNoteFolder(libraryPath, 'karte.png', png(200, 150));
+  // The editor has measured its lines long before the image is there.
+  await holdBackImages(window);
+  await changeOutside(libraryPath, 'Reise.md', content.join('\n'));
+  await noteTree(window).getByRole('button', { name: 'Reise' }).click();
+  await expect(linesInEditor(window)).toHaveCount(content.length);
+  await window.waitForTimeout(500);
+  await releaseImages(window);
+  await expect.poll(() => widthOfFile(imageInNote(window, 'Karte'))).toBe(200);
+
+  await linesInEditor(window).getByText('Zeile 3', { exact: true }).click();
+  await editor(window).press('End');
+  await window.keyboard.type('▮');
+
+  await expect(linesInEditor(window).nth(3)).toHaveText('Zeile 3▮');
+  await app.close();
+});
+
 test('a missing image shows a notice with its path, and appears once the file is there', async () => {
   const { app, window, libraryPath } = await readNoteWithImages(
     ['![Karte](bilder/karte.png)', 'Text'].join('\n'),

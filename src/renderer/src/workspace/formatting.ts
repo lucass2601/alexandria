@@ -280,9 +280,11 @@ class ImageWidget extends WidgetType {
     const image = shown.querySelector('img') ?? document.createElement('img');
     if (!shown.hasChildNodes()) shown.append(image);
     image.alt = this.description;
-    // The editor measures its lines; an image changes their height once it is loaded.
+    // The editor measures its lines; an image changes their height once it is loaded. In a note
+    // shorter than the editor it measures them anew only after a change on the page, so the image is
+    // put in even if it is there already: else clicks below it would land in the wrong line.
     image.onload = () => {
-      if (image.parentNode !== shown) shown.replaceChildren(image);
+      shown.replaceChildren(image);
       view.requestMeasure();
     };
     image.onerror = () => {
