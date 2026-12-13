@@ -1,10 +1,11 @@
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { writeEpub } from '../test-support/epub';
+import { writeEpub, writeEpubFolder } from '../test-support/epub';
 import {
   addBook,
   answerOpenDialogWith,
+  bookInLibrary,
   launchApp,
   launchWithNewLibrary,
   libraryHeading,
@@ -40,6 +41,27 @@ test('add a book: it is listed with title and author, also after the original is
   await expect(libraryHeading(nextWindow)).toBeVisible();
   await expect(nextWindow.getByRole('list', { name: 'Bücher' })).toContainText('Der Zauberberg');
   await nextStart.close();
+});
+
+test('an EPUB that is a folder, as Apple Books keeps them, can be added and read', async () => {
+  const { app, window } = await launchWithNewLibrary(
+    await temporaryFolder(),
+    await temporaryFolder(),
+  );
+  const bookFolder = await writeEpubFolder(await temporaryFolder(), 'faust.epub', {
+    identifier: 'urn:isbn:9783150000014',
+    title: 'Faust',
+    chapters: [{ title: 'Nacht', paragraphs: ['Habe nun, ach! Philosophie'] }],
+  });
+  await answerOpenDialogWith(app, bookFolder);
+
+  await window.getByRole('button', { name: 'Buch hinzufügen' }).click();
+  await bookInLibrary(window, 'Faust').click();
+
+  await expect(
+    window.locator('iframe').first().contentFrame().getByText('Habe nun, ach! Philosophie'),
+  ).toBeVisible();
+  await app.close();
 });
 
 test('adding the same book again shows that it already exists', async () => {

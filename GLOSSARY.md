@@ -12,7 +12,7 @@ _Code_: `library`
 _Avoid_: Vault, Projekt, Sammlung
 
 **Buch**:
-Eine digitale Buchdatei (zunächst nur EPUB), die lokal auf dem jeweiligen Rechner liegt und von der App nie verändert wird.
+Eine digitale Buchdatei (zunächst nur EPUB), die lokal auf dem jeweiligen Rechner liegt und von der App nie verändert wird. Auf dem Mac kann sie auch ein Ordner mit der Endung `.epub` sein, wie Apple Books ihn ablegt; Alexandria liest ihn wie die EPUB-Datei, für die er steht.
 _Code_: `book`
 _Avoid_: Dokument, Datei, Titel
 

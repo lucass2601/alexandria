@@ -19,6 +19,9 @@ export type EpubReading =
   /** Copy-protected (DRM): its content is encrypted. */
   | { status: 'copyProtected' };
 
+/** The entry of an EPUB that says it is one. */
+export const epubMimetypePath = 'mimetype';
+
 const epubMimetype = 'application/epub+zip';
 const containerPath = 'META-INF/container.xml';
 const rightsPath = 'META-INF/rights.xml';
@@ -49,7 +52,7 @@ class NotAnEpubError extends Error {
 export function readEpub(content: Uint8Array): EpubReading {
   try {
     const entries = new ZipEntries(content);
-    if (entries.text('mimetype')?.trim() !== epubMimetype) {
+    if (entries.text(epubMimetypePath)?.trim() !== epubMimetype) {
       throw new NotAnEpubError('wrong or missing mimetype');
     }
     const container = entries.text(containerPath);

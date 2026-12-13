@@ -1,12 +1,14 @@
 // The special cases of adding a book: files that are no EPUB or copy-protected, the same file
-// again, and another file of a book already in the library.
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+// again, another file of a book already in the library, and EPUBs that are folders.
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { unzipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import type { TestEpub } from '../../../test-support/epub';
+import { buildEpub, type TestEpub } from '../../../test-support/epub';
 import {
   contentOf,
   epubFile,
+  epubFolder,
   fingerprintOf,
   machine,
   startOn,
@@ -289,5 +291,67 @@ describe('add book: same book ID, other file', () => {
     await second.replaceBook(corrected);
 
     expect(await first.addBook(corrected)).toMatchObject({ status: 'sameBookIdOtherFile' });
+  });
+});
+
+describe('add book: an EPUB that is a folder', () => {
+  it('adds it with a local copy that is an EPUB file, and leaves the folder as it is', async () => {
+    const { library } = await machineWithNewLibrary();
+    const folder = await epubFolder(zauberberg);
+    const before = await contentOf(folder);
+
+    expect(await library.addBook(folder)).toMatchObject({
+      status: 'added',
+      book: {
+        bookId: 'urn:isbn:9783596294312',
+        title: 'Der Zauberberg',
+        author: 'Thomas Mann',
+        availableOnThisMachine: true,
+      },
+    });
+
+    expect(await contentOf(folder)).toEqual(before);
+    const opening = await library.openBook('urn:isbn:9783596294312');
+    if (opening.status !== 'opened') throw new Error(`Opening failed: ${opening.status}`);
+    const localCopy = unzipSync(await readFile(opening.bookPath));
+    expect(localCopy).toEqual(unzipSync(buildEpub(zauberberg)));
+    expect(Object.keys(localCopy)[0]).toBe('mimetype');
+  });
+
+  it('recognizes the same folder again without identifier, also after the Finder was in it', async () => {
+    const { library } = await machineWithNewLibrary();
+    const folder = await epubFolder({ title: 'Ohne Kennung' });
+    await library.addBook(folder);
+    await writeFile(join(folder, '.DS_Store'), 'Fensterposition');
+    await writeFile(join(folder, 'OEBPS', '.DS_Store'), 'Fensterposition');
+
+    expect(await library.addBook(folder)).toMatchObject({ status: 'alreadyExists' });
+    expect(await library.listBooks()).toHaveLength(1);
+  });
+
+  it('refuses a folder that is no EPUB and changes nothing', async () => {
+    const { library, libraryPath, appDataPath } = await machineWithNewLibrary();
+    const folder = join(await temporaryFolder(), 'buch.epub');
+    await mkdir(folder);
+    await writeFile(join(folder, 'notizen.txt'), 'Das ist kein Buch.');
+    const before = await contentOf(libraryPath, appDataPath, folder);
+
+    expect(await library.addBook(folder)).toEqual({ status: 'unsupportedFormat' });
+
+    expect(await contentOf(libraryPath, appDataPath, folder)).toEqual(before);
+  });
+
+  it('refuses a copy-protected one', async () => {
+    const { library } = await machineWithNewLibrary();
+    const folder = await epubFolder({
+      ...zauberberg,
+      zipEntries: {
+        'META-INF/encryption.xml': encryptionXml([
+          { algorithm: aes128, path: 'OEBPS/chapter-1.xhtml' },
+        ]),
+      },
+    });
+
+    expect(await library.addBook(folder)).toEqual({ status: 'copyProtected' });
   });
 });

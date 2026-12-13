@@ -1,8 +1,8 @@
 // Builds small EPUB files for tests: a ZIP with `mimetype`, `META-INF/container.xml` and an
 // OPF package. Shared by the unit tests (Seam 1) and the end-to-end tests (Seam 2).
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { strToU8, zipSync } from 'fflate';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { strToU8, unzipSync, zipSync } from 'fflate';
 
 export interface TestEpub {
   /** The identifier the package names as unique. Without it the book has no identifier. */
@@ -85,6 +85,25 @@ export async function writeEpub(folder: string, fileName: string, book: TestEpub
   const path = join(folder, fileName);
   await writeFile(path, buildEpub(book));
   return path;
+}
+
+/**
+ * Writes an EPUB as a folder with the files that otherwise lie in the ZIP, as Apple Books keeps
+ * its books, and returns its path.
+ */
+export async function writeEpubFolder(
+  folder: string,
+  folderName: string,
+  book: TestEpub,
+): Promise<string> {
+  const epubFolder = join(folder, folderName);
+  await mkdir(epubFolder);
+  for (const [path, content] of Object.entries(unzipSync(buildEpub(book)))) {
+    const file = join(epubFolder, path);
+    await mkdir(dirname(file), { recursive: true });
+    await writeFile(file, content);
+  }
+  return epubFolder;
 }
 
 const containerXml = `<?xml version="1.0" encoding="UTF-8"?>
