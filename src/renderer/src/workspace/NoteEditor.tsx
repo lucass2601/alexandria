@@ -14,6 +14,7 @@ import type { NoteImageData } from '../../../shared/api';
 import { imageExtensionOfType } from '../../../shared/note-images';
 import { imageDisplay, type ImageDisplay } from './formatting';
 import { linkOpening, livePreview } from './live-preview';
+import { tablesWithSpaceAtLineEnds } from './table-syntax';
 
 /** What the workspace can do with the editor besides giving it content. */
 export interface NoteEditorHandle {
@@ -223,7 +224,11 @@ function noteEditing(readOnly: boolean): Extension {
   return [
     // Only `\n` ends a line: a `\r` from Windows stays in the text instead of being rewritten.
     EditorState.lineSeparator.of('\n'),
-    markdown({ base: markdownLanguage, addKeymap: false }),
+    markdown({
+      base: markdownLanguage,
+      extensions: tablesWithSpaceAtLineEnds,
+      addKeymap: false,
+    }),
     livePreview(),
     history(),
     // Enter inserts a line break and nothing else: no list markers continued, no indentation.

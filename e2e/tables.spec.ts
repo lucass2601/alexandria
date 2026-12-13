@@ -158,6 +158,43 @@ test('a table without its delimiter row stays text, and appears as a grid once i
   await app.close();
 });
 
+test('a table appears as a grid whether its lines end in spaces or in a line break of Windows', async () => {
+  const note = [
+    'Ein Absatz gleich über der Tabelle',
+    '| Figur | Rolle |  ',
+    '|---|---| ',
+    '| Gregor | Sohn |\t',
+    '| Grete | ',
+    '',
+    'Nachher',
+  ].join('\n');
+  const windowsNote = note.replace(/[ \t]*\n/g, '\r\n');
+  for (const content of [note, windowsNote]) {
+    const { app, window, libraryPath } = await readNoteWithTable(content);
+    await expect(grids(window)).toHaveCount(1);
+    expect(await cellsOf(grids(window))).toEqual([
+      ['Figur', 'Rolle'],
+      ['Gregor', 'Sohn'],
+      ['Grete', ''],
+    ]);
+
+    // A cell the row does not have: what the reader types goes before the space at its end.
+    await grids(window).getByRole('row').nth(2).getByRole('cell').nth(1).click();
+    await window.keyboard.type('Tochter');
+    const changed = content.replace('| Grete |', '| Grete |Tochter');
+    await expect.poll(() => noteFile(libraryPath, 'Tabelle.md')).toBe(changed);
+    await app.close();
+  }
+});
+
+test('a delimiter row with text after its last | makes no table', async () => {
+  const note = '| Figur | Rolle |\n|---|---| Text\n| Gregor | Sohn |';
+  const { app, window } = await readNoteWithTable(note);
+  await expectTextInEditor(window, note);
+  await expect(grids(window)).toHaveCount(0);
+  await app.close();
+});
+
 /** How far something is scrolled, and how much there is to scroll, in px. Runs in the page. */
 function horizontalScrollOf(element: unknown): { position: number; hidden: number } {
   const { scrollLeft, scrollWidth, clientWidth } = element as Record<

@@ -13,8 +13,8 @@ interface Cell {
   readonly text: FormattedText;
   /**
    * Where the reader goes on writing in the cell: the end of its text in the Markdown, or the end
-   * of the row if the row does not have this cell. Counts from the start of what the grid replaces,
-   * so that it stays right when the table moves within the note.
+   * of the row, before any space after it, if the row does not have this cell. Counts from the
+   * start of what the grid replaces, so that it stays right when the table moves within the note.
    */
   readonly end: number;
 }
@@ -99,7 +99,7 @@ function tableOf(element: SyntaxNode, state: EditorState, start: number): Table 
     header: headerCells,
     rows: element.getChildren('TableRow').map((row) => {
       const cells = cellsOf(row, state, start);
-      const missing: Cell = { text: noText, end: state.doc.lineAt(row.to).to - start };
+      const missing: Cell = { text: noText, end: row.to - start };
       return headerCells.map((_, column) => cells[column] ?? missing);
     }),
   };
