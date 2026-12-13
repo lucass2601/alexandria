@@ -1,13 +1,23 @@
 // The spellcheck of the system, without real dictionaries: on Linux Electron loads them from the
 // web, which the sandbox of the loop blocks. So these tests check what the app decides (the switch
-// in the menu, which fields and which text may be checked), not the red lines themselves.
-import { readFile } from 'node:fs/promises';
+// in the menu, which fields and which text may be checked, what the context menu offers for a word
+// the main process reports as misspelled), not the red lines themselves.
+import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
-import { editor, noteTree, readBookWithSavedNote } from './notes';
+import {
+  editor,
+  expectTextInEditor,
+  noteFile,
+  notePath,
+  noteTree,
+  readBookWithSavedNote,
+} from './notes';
 import {
   catchContextMenus,
   chooseInContextMenu,
+  contextMenuItems,
+  forgetContextMenu,
   launchApp,
   launchWithNewLibrary,
   removeTemporaryFolders,
@@ -238,5 +248,161 @@ test('code blocks, inline code and link addresses are left out of the spellcheck
   expect(await readFile(join(libraryPath, 'notes', 'Die Verwandlung', 'Gedanken.md'), 'utf8')).toBe(
     fileBefore,
   );
+  await app.close();
+});
+
+/** What the context menu offers in a text field when no word is misspelled. */
+const editingItems = ['Ausschneiden', 'Kopieren', 'Einfügen', '—', 'Alles auswählen'];
+
+/**
+ * Takes the place of the system's spellchecker in the main process: from now on every right-click
+ * reports this misspelled word with these suggestions; an empty word stands for a correct one.
+ */
+async function reportMisspelling(
+  app: ElectronApplication,
+  word: string,
+  suggestions: string[] = [],
+): Promise<void> {
+  await app.evaluate(
+    ({ BrowserWindow }, reported) => {
+      // Before the app's own listener, which gets the same parameters.
+      BrowserWindow.getAllWindows()[0]?.webContents.prependListener(
+        'context-menu',
+        (_event, params) => {
+          Object.assign(params, reported);
+        },
+      );
+    },
+    { misspelledWord: word, dictionarySuggestions: suggestions },
+  );
+}
+
+/**
+ * Right-clicks an emphasized word of the note. It is selected then, as a right-click on a word
+ * with a red line selects it.
+ */
+async function rightClickEmphasized(window: Page, word: string): Promise<void> {
+  // Not exactly the word: with the cursor in its line, the editor shows `**` around it.
+  const shown = editor(window).getByText(word);
+  await shown.dblclick();
+  await shown.click({ button: 'right' });
+}
+
+test('a right-click on a misspelled word offers at most five suggestions and „Zum Wörterbuch hinzufügen“ above the usual items; a suggestion replaces the word as an input that is saved and can be undone', async () => {
+  const note = 'Ein **Fehlre** im Text.\n\nEnde';
+  const libraryPath = await temporaryFolder();
+  const { app, window } = await readBookWithSavedNote(libraryPath, note);
+  await catchContextMenus(app);
+  await reportMisspelling(app, 'Fehlre', [
+    'Fehler',
+    'Fehlte',
+    'Fehle',
+    'Fehlen',
+    'Fehlern',
+    'Lehre',
+  ]);
+
+  await rightClickEmphasized(window, 'Fehlre');
+
+  await expect
+    .poll(() => contextMenuItems(app))
+    .toEqual([
+      'Fehler',
+      'Fehlte',
+      'Fehle',
+      'Fehlen',
+      'Fehlern',
+      'Zum Wörterbuch hinzufügen',
+      '—',
+      ...editingItems,
+    ]);
+
+  await chooseInContextMenu(app, 'Fehler');
+
+  // The cursor is in the line, so it shows its Markdown.
+  await expectTextInEditor(window, 'Ein **Fehler** im Text.\n\nEnde');
+  await expect
+    .poll(() => noteFile(libraryPath, 'Gedanken.md'))
+    .toBe('Ein **Fehler** im Text.\n\nEnde');
+
+  await editor(window).press('ControlOrMeta+z');
+
+  await expectTextInEditor(window, note);
+  await expect.poll(() => noteFile(libraryPath, 'Gedanken.md')).toBe(note);
+  await app.close();
+});
+
+/** Replaces the dictionary of the session, which is also the system's: words are only recorded. */
+async function recordWordsAddedToDictionary(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ session }) => {
+    const added: string[] = [];
+    Object.assign(globalThis, { wordsAddedToDictionary: added });
+    session.defaultSession.addWordToSpellCheckerDictionary = (word) => {
+      added.push(word);
+      return true;
+    };
+  });
+}
+
+/** The words added to the dictionary since {@link recordWordsAddedToDictionary}. */
+function wordsAddedToDictionary(app: ElectronApplication): Promise<string[]> {
+  return app.evaluate(
+    () => (globalThis as unknown as { wordsAddedToDictionary: string[] }).wordsAddedToDictionary,
+  );
+}
+
+/** The files of the library that contain this text. */
+async function libraryFilesWith(libraryPath: string, text: string): Promise<string[]> {
+  const entries = await readdir(libraryPath, { recursive: true, withFileTypes: true });
+  const files = entries
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+  const contents = await Promise.all(files.map((file) => readFile(file, 'utf8')));
+  return files.filter((_file, index) => contents[index]?.includes(text));
+}
+
+test('„Zum Wörterbuch hinzufügen“ is offered without suggestions, too, and adds the word to the dictionary of the system, not to the library', async () => {
+  const note = 'Der Name **Samsa** im Text.\n\nEnde';
+  const libraryPath = await temporaryFolder();
+  const { app, window } = await readBookWithSavedNote(libraryPath, note);
+  await catchContextMenus(app);
+  await recordWordsAddedToDictionary(app);
+  await reportMisspelling(app, 'Samsa');
+
+  await rightClickEmphasized(window, 'Samsa');
+  await expect
+    .poll(() => contextMenuItems(app))
+    .toEqual(['Zum Wörterbuch hinzufügen', '—', ...editingItems]);
+  await chooseInContextMenu(app, 'Zum Wörterbuch hinzufügen');
+
+  expect(await wordsAddedToDictionary(app)).toEqual(['Samsa']);
+  await expectTextInEditor(window, note);
+  // Closing writes whatever the app still holds back.
+  await app.close();
+  expect(await libraryFilesWith(libraryPath, 'Samsa')).toEqual([
+    notePath(libraryPath, 'Gedanken.md'),
+  ]);
+  expect(await noteFile(libraryPath, 'Gedanken.md')).toBe(note);
+});
+
+test('the context menu stays as it is for a correct word and in the other fields of the app', async () => {
+  const { app, window } = await readBookWithSavedNote(
+    await temporaryFolder(),
+    'Ein **Wort** im Text.\n\nEnde',
+  );
+  await catchContextMenus(app);
+
+  // Nothing stands in for the spellchecker here: the field itself keeps it out.
+  await window.getByRole('button', { name: 'Neue Notiz' }).click();
+  const nameField = window.getByRole('textbox', { name: 'Name der neuen Notiz' });
+  await nameField.pressSequentially('Fehlrr qxwv');
+  await nameField.click({ button: 'right' });
+  await expect.poll(() => contextMenuItems(app)).toEqual(editingItems);
+  await nameField.press('Escape');
+
+  await forgetContextMenu(app);
+  await reportMisspelling(app, '');
+  await rightClickEmphasized(window, 'Wort');
+  await expect.poll(() => contextMenuItems(app)).toEqual(editingItems);
   await app.close();
 });
