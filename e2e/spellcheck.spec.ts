@@ -4,7 +4,14 @@
 // the main process reports as misspelled), not the red lines themselves.
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type ElectronApplication,
+  type JSHandle,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import {
   editor,
   expectTextInEditor,
@@ -251,6 +258,63 @@ test('code blocks, inline code and link addresses are left out of the spellcheck
   await app.close();
 });
 
+/**
+ * The text nodes of the editor that contain these words, as the page holds them. The red line under
+ * a misspelled word hangs on its text node, and is gone with it.
+ */
+function textNodesWith(window: Page, words: readonly string[]): Promise<JSHandle> {
+  return editor(window).evaluateHandle(textNodesIn, words);
+}
+
+/** Runs in the page; the e2e tests know no DOM types. */
+function textNodesIn(content: unknown, words: readonly string[]): unknown[] {
+  const { ownerDocument } = content as {
+    ownerDocument: {
+      createTreeWalker: (root: unknown, whatToShow: number) => { nextNode: () => unknown };
+    };
+  };
+  // 4: NodeFilter.SHOW_TEXT.
+  const walker = ownerDocument.createTreeWalker(content, 4);
+  const nodes: { data: string }[] = [];
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    nodes.push(node as { data: string });
+  }
+  return words.map((word) => nodes.find(({ data }) => data.includes(word)));
+}
+
+test('a word keeps its red line when the cursor comes into its formatted line and leaves it', async () => {
+  const lines = [
+    '# Titel mit Fehlera',
+    'Ein **Fehlerb im Text**, ein _Fehlerc_, ein ~~Fehlerd~~ und [Fehlere](ziel.md).',
+    '- Fehlerf in einer Liste',
+    '- [ ] Fehlerg in einer Aufgabe',
+    '> Fehlerh in einem Zitat mit **Fehleri**',
+  ];
+  const words = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map((letter) => `Fehler${letter}`);
+  const { app, window } = await readBookWithSavedNote(
+    await temporaryFolder(),
+    [...lines, '', 'Ende'].join('\n'),
+  );
+  // The cursor is at the end of the note: every line is shown formatted.
+  await expect(editor(window).getByText('**')).toHaveCount(0);
+  const before = await textNodesWith(window, words);
+
+  // Through all lines and back, so that each shows its Markdown for a while.
+  for (const key of ['ArrowUp', 'ArrowDown']) {
+    for (let step = 0; step <= lines.length; step++) await editor(window).press(key);
+    const now = await textNodesWith(window, words);
+    const kept = await window.evaluate(
+      ([one, other]) =>
+        (one as unknown[]).map((node, index) => node === (other as unknown[])[index]),
+      [before, now] as const,
+    );
+    expect(Object.fromEntries(words.map((word, index) => [word, kept[index]]))).toEqual(
+      Object.fromEntries(words.map((word) => [word, true])),
+    );
+  }
+  await app.close();
+});
+
 /** What the context menu offers in a text field when no word is misspelled. */
 const editingItems = ['Ausschneiden', 'Kopieren', 'Einfügen', '—', 'Alles auswählen'];
 
@@ -285,7 +349,11 @@ async function rightClickEmphasized(window: Page, word: string): Promise<void> {
   // Not exactly the word: with the cursor in its line, the editor shows `**` around it.
   const shown = editor(window).getByText(word);
   await shown.dblclick();
-  await shown.click({ button: 'right' });
+  // The middle of both, which is in the word: a click on the element would hit the first `**`.
+  await expect(shown).toHaveText(`**${word}**`);
+  const box = await shown.boundingBox();
+  if (box === null) throw new Error(`Not shown: ${word}`);
+  await window.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: 'right' });
 }
 
 test('a right-click on a misspelled word offers at most five suggestions and „Zum Wörterbuch hinzufügen“ above the usual items; a suggestion replaces the word as an input that is saved and can be undone', async () => {

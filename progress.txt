@@ -82,3 +82,11 @@
 - Files: e2e/{support,notes,note-tree.spec,workspace.spec}.ts.
 - #39 and #42, which waited for this, are committed now.
 - Not checked: Windows and Linux (no such machine here). There only the names and the waiting as before apply.
+
+## Bugs without a ticket (from the report after #39/#42) — done
+- Spelling suggestions gone after the cursor was in a formatted line: Chromium keeps the red line on the text node and checks again only where the reader types. The live preview merged the shown `**` with the word into a new text node. Now shown Markdown characters are an element of their own (`markdownCharacters` in formatting.ts, class cm-preview-characters, no style), so the text node stays. Measured with the real spellchecker on macOS (typed word, right-click, again after 1.5 s, again after leaving the line): bold, list, task, quote, heading, link.
+- Tables with space or `\r` after the delimiter row (gap 1 of #40): new workspace/table-syntax.ts wraps the table parser of @lezer/markdown (now a direct dependency, same version) and shows it each line without the space at its end. Cells missing in a row: the cursor now goes before that space (`row.to`), i.e. before the `\r`.
+- Clicks below an image loaded late (gap 2 of #40): `onload` always puts the image in again; the change on the page makes CodeMirror measure its lines (requestMeasure alone does not in a note shorter than the editor).
+- e2e: Playwright clicks the first piece of an inline element, now the shown `**`: `rightClickEmphasized` clicks the middle of the box. getByText on formatted text in the line with the cursor: same trap.
+- Testing the real spellchecker: type the words (`pressSequentially`); `fill` gives no red lines. macOS accepts „Fehlre“ in German, use e.g. „qwrtzbold“.
+- FOUND, not fixed, older: text that was not typed since it is on the page is never checked: a note just opened (waited 5 s with the cursor in it), lines scrolled out of view and back, the Markdown of a table after its grid. No red lines, no suggestions there. Tried without success, only on a line redrawn for the cursor: blur/focus, switching the `spellcheck` attribute off and on (takes away all red lines for good). Ticket: # (needs-triage).

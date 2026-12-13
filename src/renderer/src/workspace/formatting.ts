@@ -123,14 +123,14 @@ export function formattingOf(
         }
       },
       conceal(from, to) {
-        if (concealed && withinLine(from, to)) {
-          decorations.push(Decoration.replace({}).range(from, to));
-        }
+        if (!withinLine(from, to)) return;
+        const decoration = concealed ? Decoration.replace({}) : markdownCharacters;
+        decorations.push(decoration.range(from, to));
       },
       concealWith(from, to, widget) {
-        if (concealed && withinLine(from, to)) {
-          decorations.push(Decoration.replace({ widget }).range(from, to));
-        }
+        if (!withinLine(from, to)) return;
+        const decoration = concealed ? Decoration.replace({ widget }) : markdownCharacters;
+        decorations.push(decoration.range(from, to));
       },
     },
     state,
@@ -142,6 +142,14 @@ export function formattingOf(
     return from < to && state.doc.lineAt(from).to >= to;
   }
 }
+
+/**
+ * Markdown characters that show because the reader is writing there: an element of their own, so
+ * that the text beside them stays the same text node on the page whether they show or not. The red
+ * line under a misspelled word hangs on that node, and Chromium checks the text of a new one only
+ * once the reader types there: without this, the word would no longer count as misspelled.
+ */
+const markdownCharacters = Decoration.mark({ class: 'cm-preview-characters' });
 
 /** Attributes of the elements on the page that show a text, by name. */
 type Attributes = Readonly<Record<string, string>>;
